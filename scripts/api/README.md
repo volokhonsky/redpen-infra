@@ -86,8 +86,9 @@ LOG_DIR=./.logs LOG_LEVEL=INFO python main.py   # слушает :8080
 - 🔒 `POST /api/editor/{docId}/{pageNum}` — добавить/обновить замечание.
   Тело: `{kind, text, coords?[x,y], id?, clientPageSha?, status?, tags?}`.
   `tags` — список строк; отсутствие поля означает «не трогать теги», `[]` —
-  «очистить». Имена `draft`/`published`/`archived`/`deleted` зарезервированы.
-  `status` — `"draft"` или `"published"` (иначе `400`); если поле не
+  «очистить». Имена `draft`/`published`/`rejected`/`archived`/`deleted`
+  зарезервированы.
+  `status` — `"draft"`, `"published"` или `"rejected"` (иначе `400`); если поле не
   передано, у существующей замечания статус сохраняется, у новой —
   `"published"`. Можно передать целочисленные
   `coords`. Ответ: `{id, serverPageSha, published}` — `published` учитывает
@@ -110,7 +111,9 @@ LOG_DIR=./.logs LOG_LEVEL=INFO python main.py   # слушает :8080
 Узкие операции — правят одно поле и записывают в журнал ровно то изменение,
 которое произошло. `serverPageSha` не требуют: оптимистическая блокировка
 защищает текст и координаты, где двое правят одно и то же.
-- 🔒 `PATCH /api/editor/{docId}/{pageNum}/{remarkId}/status` `{status, summary?}`
+- 🔒 `PATCH /api/editor/{docId}/{pageNum}/{remarkId}/status` `{status, summary?}` —
+  `status ∈ {draft, published, rejected}`; `archived` — `400` (у архива свой
+  маршрут, `DELETE`). Причину отклонения пишут в `summary`.
 - 🔒 `PATCH /api/editor/{docId}/{pageNum}/{remarkId}/category` `{category|null, summary?}`
 - 🔒 `PATCH /api/editor/{docId}/{pageNum}/{remarkId}/tags` `{tags, summary?}` —
   полная замена; `[]` очищает.
@@ -124,7 +127,7 @@ LOG_DIR=./.logs LOG_LEVEL=INFO python main.py   # слушает :8080
 Рабочее место (`/work/`) — списки, история и статистика поверх той же
 таблицы `remarks`/`remark_history`. До 2026-08-31 эти ручки делили между собой
 два приложения, `/app/` и `/cabinet/`; теперь они питают одни и те же экраны:
-- 📖 `GET /api/remarks?docId&pageKey&kind&status&authorId&q&tag&category&categorySource&section&inPool&includeArchived&limit&offset`
+- 📖 `GET /api/remarks?docId&pageKey&kind&status&authorId&q&tag&category&categorySource&section&inPool&includeArchived&includeRejected&limit&offset`
   → `{items, total, limit, offset}`.
   `items[]` — как `_remark_row_to_dict` + `authorName` (псевдоним автора;
   `null` для импортированных) + `tags` + **`inPool`/`poolAnswers`** (лежит ли
@@ -134,8 +137,9 @@ LOG_DIR=./.logs LOG_LEVEL=INFO python main.py   # слушает :8080
   `section` — параграф (выводится из диапазона страниц, отдельной колонки
   нет); `inPool=true|false` — членство в пуле опроса. **Архив в выдачу не
   попадает**, пока его не спросят: `includeArchived=true` подмешивает
-  `status='archived'`, либо явный `status=archived` отдаёт только его. Валидация:
-  `docId`/`pageKey` — как в `/api/editor/...`; `status ∈ {published,draft,archived}`;
+  `status='archived'`, либо явный `status=archived` отдаёт только его.
+  **Отклонённые — так же:** `includeRejected=true` или `status=rejected`. Валидация:
+  `docId`/`pageKey` — как в `/api/editor/...`; `status ∈ {published,draft,rejected,archived}`;
   `kind ∈ {major,minor}`; `limit ≤ 200` (по умолчанию 50);
   `offset ≥ 0`; `len(q) ≤ 200` — иначе `400`.
 - 📖 `GET /api/remarks/{docId}/{pageKey}/{remarkId}` → `{remark, section}` —
@@ -143,7 +147,7 @@ LOG_DIR=./.logs LOG_LEVEL=INFO python main.py   # слушает :8080
   годится: карточке нужен адрес, а не страница выдачи). `remark` несёт те же
   поля, что элемент списка, включая `inPool`/`poolAnswers`.
 - 📖 `GET /api/tags?docId` (роль `editor`/`admin`, чтение) →
-  `{"tags": [{tag, count}, …]}` (по убыванию частоты, без архивных замечаний) — словарь тегов для фильтра в кабинете.
+  `{"tags": [{tag, count}, …]}` (по убыванию частоты, без архивных и отклонённых замечаний) — словарь тегов для фильтра в кабинете.
 - 📖 `GET /api/history?docId&pageKey&remarkId&authorId&action&changed&limit&offset`
   → `{items, hasMore, limit, offset}`; `items[].snapshot` —
   распарсенное состояние замечания на момент записи. `action` фильтрует по
@@ -151,15 +155,16 @@ LOG_DIR=./.logs LOG_LEVEL=INFO python main.py   # слушает :8080
   изменения (токен `remark_actions.ACTIONS`): это разные вопросы, «кто это
   записал» и «что при этом изменилось».
 - `GET /api/stats` (любая роль, включая `viewer`, требует только сессию) →
-  `{"docs": [{"docId","published","draft","archived"}, …], "recentActivity": […]}`.
+  `{"docs": [{"docId","published","draft","rejected","archived"}, …], "recentActivity": […]}`.
 - 🔒 `POST /api/history/{histId}/revert` — восстанавливает замечание в
   состояние из снапшота истории (включая его `status` — откат к записи
   `action='delete'` повторно удаляет) и республикует страницу. `404`, если
   записи нет. Ответ: `{remarkId, docId, pageNum, serverPageSha, published}`.
 - 📖 `GET /api/sections?docId` →
   `{"sections": [{sectionId, chapterId, chapterTitle, title, pageStart, pageEnd,
-  counts: {total, published, draft, unclassified}, lastActivity}, …]}` — доска
-  работ по параграфам. Заливается `scripts/api/import_sections.py` из
+  counts: {total, published, draft, rejected, unclassified}, lastActivity}, …]}` — доска
+  работ по параграфам. Отклонённые не входят в `total` и `unclassified`,
+  у них своя цифра `rejected`; архивные не считаются нигде. Заливается `scripts/api/import_sections.py` из
   `metadata.json`.
 - ⛔ `GET /api/admin/users` → `{"users": [{id, kind, displayName, role,
   createdAt, lastLoginAt}, …]}`. Ни email, ни имени из Google, ни аватара —

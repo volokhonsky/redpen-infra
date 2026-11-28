@@ -272,7 +272,10 @@ MAX_REMARK_TEXT_LENGTH = 20000
 #: регулярным выражением без предела длины, `remarkId` не проверялся вовсе,
 #: хотя служит ключом в пяти таблицах.
 MAX_ID_LENGTH = 128
-REMARK_STATUSES = ("published", "draft", "archived")
+REMARK_STATUSES = ("published", "draft", "rejected", "archived")
+#: Статусы, которые ставятся обычной правкой (PUT и PATCH .../status).
+#: 'archived' в их число не входит: у архивации свой маршрут (DELETE).
+EDITABLE_STATUSES = ("draft", "published", "rejected")
 # "general" ушёл: см. docs/general-migration-map.json. Строки со status='archived'
 # могут по-прежнему иметь kind='general' — их никто не читает, кроме истории.
 REMARK_KINDS = ("major", "minor")
@@ -359,8 +362,9 @@ def _parse_remark_body(body: Dict[str, Any]) -> Dict[str, Any]:
 
     if "status" in body:
         status = body["status"]
-        if status not in ("draft", "published"):
-            raise HTTPException(status_code=400, detail="status must be 'draft' or 'published'")
+        if status not in EDITABLE_STATUSES:
+            raise HTTPException(status_code=400,
+                                detail="status must be 'draft', 'published' or 'rejected'")
         ann["status"] = status
 
     # Absent "tags" means "leave them alone" (see _resolve_tags); [] clears them.
@@ -1163,8 +1167,14 @@ async def _patch_result(docId: str, page_num_str: str, remarkId: str,
 @app.patch("/api/editor/{docId}/{pageNum}/{remarkId}/status")
 async def patch_remark_status(docId: str, pageNum: str, remarkId: str, request: Request,
                               user: Dict[str, Any] = Depends(require_editor)):
-    """Опубликовать черновик, вернуть замечание в черновики или достать его из
-    архива (status='draft'/'published').
+    """Опубликовать черновик, вернуть замечание в черновики, отклонить его или
+    достать из архива (status='draft'/'published'/'rejected').
+
+    Отклонение — вердикт по содержанию («читателю это не годится»), а не
+    уборка: замечание остаётся в базе со всей историей, со страницы читателя
+    уходит (в статику попадают только опубликованные и черновики), из рабочих
+    списков по умолчанию скрыто. Вернуть — этим же PATCH со status='draft'.
+    Причину отклонения пишут в `summary`: она ложится в ревизию.
 
     'archived' сюда не принимается: архивация — отдельная операция с собственным
     маршрутом (DELETE), и смешивать их значило бы прятать её за словом «статус».
@@ -1173,8 +1183,9 @@ async def patch_remark_status(docId: str, pageNum: str, remarkId: str, request: 
     page_num_str = _patch_target(docId, pageNum)
     body = await _patch_body(request)
     status = body.get("status")
-    if status not in ("draft", "published"):
-        raise HTTPException(status_code=400, detail="status must be 'draft' or 'published'")
+    if status not in EDITABLE_STATUSES:
+        raise HTTPException(status_code=400,
+                            detail="status must be 'draft', 'published' or 'rejected'")
 
     ann = db.set_status_db(docId, page_num_str, remarkId, status,
                            author_id=user["userId"], summary=_patch_summary(body))
@@ -1277,6 +1288,7 @@ def list_remarks(
     section: Optional[str] = None,
     inPool: Optional[bool] = None,
     includeArchived: bool = False,
+    includeRejected: bool = False,
     limit: int = 50,
     offset: int = 0,
     user: Dict[str, Any] = Depends(require_editor_read),
@@ -1309,12 +1321,14 @@ def list_remarks(
         author_id=authorId, q=q, limit=limit, offset=offset, tag=tag,
         category=category, category_source=categorySource, section_id=section,
         in_pool=inPool, with_pool=True, include_archived=includeArchived,
+        include_rejected=includeRejected,
     )
     total = db.count_remarks(
         doc_id=docId, page_num=validated["pageKey"], kind=kind, status=status,
         author_id=authorId, q=q, tag=tag,
         category=category, category_source=categorySource, section_id=section,
         in_pool=inPool, include_archived=includeArchived,
+        include_rejected=includeRejected,
     )
     return {"items": items, "total": total, "limit": limit, "offset": offset}
 

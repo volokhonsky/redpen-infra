@@ -291,4 +291,5 @@ def test_legacy_deleted_status_migrates_to_archived(tmp_path, monkeypatch):
     assert db.get_remark("d", "006", "gone")["status"] == "archived"
     assert db.get_remark("d", "006", "keep")["status"] == "published"
     stats = {d["docId"]: d for d in db.get_stats()["docs"]}
-    assert stats["d"] == {"docId": "d", "published": 1, "draft": 0, "archived": 1}
+    assert stats["d"] == {"docId": "d", "published": 1, "draft": 0,
+                          "rejected": 0, "archived": 1}

@@ -32,9 +32,10 @@
         '<td class="num">' + (c.published || 0) + '</td>' +
         '<td class="num">' + (c.draft || 0) + '</td>' +
         '<td class="num' + (todo ? ' is-todo' : '') + '">' + todo + '</td>' +
+        '<td class="num">' + (c.rejected || 0) + '</td>' +
       '</tr>';
     }).join('');
-    el('s-rows').innerHTML = rows || '<tr><td colspan="7">Параграфов нет. ' +
+    el('s-rows').innerHTML = rows || '<tr><td colspan="8">Параграфов нет. ' +
       'Залейте их из манифеста: scripts/api/import_sections.py</td></tr>';
   }
 
@@ -79,7 +80,7 @@
         '<td class="app-nowrap"><a href="' + href + '">' + escapeHtml(a.pageNum) + '</a></td>' +
         '<td class="app-nowrap' + (todo ? ' is-todo' : '') + '">' +
           catDot(a.category) + escapeHtml(catTitle(a.category)) + '</td>' +
-        '<td>' + (a.status === 'draft' ? 'черновик' : 'опубликован') + '</td>' +
+        '<td>' + escapeHtml(W.statusTitle(a.status)) + '</td>' +
         '<td><a href="' + href + '">' + escapeHtml((a.text || '').slice(0, 120)) + '</a></td>' +
         '<td class="app-nowrap">' + escapeHtml(formatDay(a.updatedAt)) + '</td>' +
       '</tr>';

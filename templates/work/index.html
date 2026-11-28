@@ -65,6 +65,7 @@
         <th>§</th><th>Название</th><th>Страницы</th>
         <th class="num">Всего</th><th class="num">Опубликовано</th>
         <th class="num">Черновики</th><th class="num">Не разобрано</th>
+        <th class="num">Отклонено</th>
       </tr></thead>
       <tbody id="s-rows"></tbody>
     </table>
@@ -82,6 +83,7 @@
           <option value="">любой</option>
           <option value="draft">черновик</option>
           <option value="published">опубликован</option>
+          <option value="rejected">отклонён</option>
         </select></label>
       <label class="app-inline"><span>Категория</span>
         <select id="sec-category"><option value="">любая</option></select></label>
@@ -246,6 +248,7 @@
             <select id="f-status">
               <option value="draft">черновик</option>
               <option value="published">опубликован</option>
+              <option value="rejected">отклонён</option>
             </select>
           </label>
         </div>

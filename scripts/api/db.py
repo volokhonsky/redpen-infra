@@ -1046,7 +1046,7 @@ def set_session_csrf(session_id: str, token: str) -> None:
 
 # ===== Annotation tags =====
 
-# `status` stays the canonical draft/published/archived flag; the matching tags
+# `status` stays the canonical draft/published/rejected/archived flag; the matching tags
 # are *derived* at render time (publisher.render_page_static), never stored, so
 # there is no second source of truth to drift. Storing them is therefore an
 # error, wherever the write comes from -- the API, import_remarks.py or the
@@ -1054,7 +1054,7 @@ def set_session_csrf(session_id: str, token: str) -> None:
 #
 # `deleted` stays reserved though the status is gone (2026-09, migrated to
 # `archived`): un-reserving an old name only invites a tag that means nothing.
-RESERVED_TAGS = frozenset({"draft", "published", "deleted", "archived"})
+RESERVED_TAGS = frozenset({"draft", "published", "deleted", "archived", "rejected"})
 
 # Префикс зеркального тега категории. Тег `cat:<slug>` появляется в
 # опубликованном JSON сам (publisher._render_item) и целиком выводится из
@@ -1170,10 +1170,10 @@ def _read_tags_batch(conn: sqlite3.Connection, pks: List[int]) -> Dict[int, List
 
 
 def list_all_tags(doc_id: Optional[str] = None) -> List[Dict[str, Any]]:
-    """[{tag, count}] over non-archived remarks, most used first."""
+    """[{tag, count}] over live remarks (not archived, not rejected), most used first."""
     conn = get_connection()
     params: List[Any] = []
-    where = "a.status != 'archived'"
+    where = "a.status NOT IN ('archived', 'rejected')"
     if doc_id is not None:
         where += " AND a.doc_id = ?"
         params.append(doc_id)
@@ -1413,14 +1413,16 @@ def list_sections(doc_id: str) -> List[Dict[str, Any]]:
 
     Сводка — это доска работ: сколько всего, сколько опубликовано, сколько
     черновиков и сколько ещё не разобрано по категориям (category_source =
-    'default'). Архивные в счёт не идут."""
+    'default'). Архивные в счёт не идут. Отклонённые не входят ни в «всего»,
+    ни в «не разобрано» — решение по ним уже принято, — но считаются отдельной
+    цифрой: сколько отсеяно, тоже часть доски работ."""
     conn = get_connection()
     with _lock:
         rows = conn.execute(
             f"""
             SELECT s.*,
               (SELECT COUNT(*) FROM remarks a
-                WHERE a.doc_id = s.doc_id AND a.status != 'archived'
+                WHERE a.doc_id = s.doc_id AND a.status NOT IN ('archived', 'rejected')
                   AND {_PAGE_IN_SECTION}) AS n_total,
               (SELECT COUNT(*) FROM remarks a
                 WHERE a.doc_id = s.doc_id AND a.status = 'published'
@@ -1429,7 +1431,10 @@ def list_sections(doc_id: str) -> List[Dict[str, Any]]:
                 WHERE a.doc_id = s.doc_id AND a.status = 'draft'
                   AND {_PAGE_IN_SECTION}) AS n_draft,
               (SELECT COUNT(*) FROM remarks a
-                WHERE a.doc_id = s.doc_id AND a.status != 'archived'
+                WHERE a.doc_id = s.doc_id AND a.status = 'rejected'
+                  AND {_PAGE_IN_SECTION}) AS n_rejected,
+              (SELECT COUNT(*) FROM remarks a
+                WHERE a.doc_id = s.doc_id AND a.status NOT IN ('archived', 'rejected')
                   AND a.category_source = 'default'
                   AND {_PAGE_IN_SECTION}) AS n_unclassified,
               (SELECT MAX(a.updated_at) FROM remarks a
@@ -1447,6 +1452,7 @@ def list_sections(doc_id: str) -> List[Dict[str, Any]]:
             "total": row["n_total"],
             "published": row["n_published"],
             "draft": row["n_draft"],
+            "rejected": row["n_rejected"],
             "unclassified": row["n_unclassified"],
         }
         item["lastActivity"] = row["last_activity"]
@@ -2021,6 +2027,7 @@ def _remark_filters(
     section_id: Optional[str] = None,
     in_pool: Optional[bool] = None,
     include_archived: bool = False,
+    include_rejected: bool = False,
 ) -> Tuple[str, List[Any]]:
     clauses: List[str] = []
     params: List[Any] = []
@@ -2036,10 +2043,15 @@ def _remark_filters(
     if status is not None:
         clauses.append("a.status = ?")
         params.append(status)
-    elif not include_archived:
+    else:
         # Архив нигде не всплывает сам: увидеть его можно только явным
         # ?status=archived или ?includeArchived=true (вкладка «Архив»).
-        clauses.append("a.status != 'archived'")
+        # Отклонённые — так же: решение по ним принято, и в рабочих списках
+        # они только мешают; ?status=rejected или ?includeRejected=true.
+        if not include_archived:
+            clauses.append("a.status != 'archived'")
+        if not include_rejected:
+            clauses.append("a.status != 'rejected'")
     if author_id is not None:
         clauses.append("a.author_id = ?")
         params.append(author_id)
@@ -2095,16 +2107,18 @@ def list_remarks(
     in_pool: Optional[bool] = None,
     with_pool: bool = False,
     include_archived: bool = False,
+    include_rejected: bool = False,
 ) -> List[Dict[str, Any]]:
     """`with_pool` не включён по умолчанию: этой же выборкой пользуется
     отрисовка страницы редактора (GET /api/editor/...), которая соседствует с
     публикацией — там сведений о пуле быть не должно.
 
-    `include_archived` действует только когда `status` не задан: без него
-    архивные замечания в выдачу не попадают (см. `_remark_filters`)."""
+    `include_archived` и `include_rejected` действуют только когда `status` не
+    задан: без них архивные и отклонённые замечания в выдачу не попадают (см.
+    `_remark_filters`)."""
     where, params = _remark_filters(doc_id, page_num, kind, status, author_id, q,
                                         tag, category, category_source, section_id,
-                                        in_pool, include_archived)
+                                        in_pool, include_archived, include_rejected)
     conn = get_connection()
     with _lock:
         rows = conn.execute(
@@ -2144,10 +2158,11 @@ def count_remarks(
     section_id: Optional[str] = None,
     in_pool: Optional[bool] = None,
     include_archived: bool = False,
+    include_rejected: bool = False,
 ) -> int:
     where, params = _remark_filters(doc_id, page_num, kind, status, author_id, q,
                                         tag, category, category_source, section_id,
-                                        in_pool, include_archived)
+                                        in_pool, include_archived, include_rejected)
     conn = get_connection()
     with _lock:
         row = conn.execute(
@@ -2608,7 +2623,8 @@ def get_stats() -> Dict[str, Any]:
     docs: Dict[str, Dict[str, Any]] = {}
     for row in rows:
         doc = docs.setdefault(
-            row["doc_id"], {"docId": row["doc_id"], "published": 0, "draft": 0, "archived": 0}
+            row["doc_id"], {"docId": row["doc_id"], "published": 0, "draft": 0,
+                            "rejected": 0, "archived": 0}
         )
         if row["status"] in doc:
             doc[row["status"]] = row["n"]
@@ -2791,13 +2807,23 @@ def pool_pick(respondent_id: int, limit: int = SURVEY_BATCH_SIZE) -> Dict[str, A
     элементов. Выдаются только идентификаторы: текст замечания опросник берёт
     с обычной читательской страницы (`?only=`), и второго пути к тексту
     заводить не нужно.
+
+    Раздаются только живые замечания (опубликованные и черновики). Отклонённое
+    или убранное в архив из пула не вычёркивается — снимет решение, и оно
+    снова пойдёт в раздачу, — но спрашивать о нём людей незачем. Ответы,
+    данные раньше, остаются и в ленте, и в сводке.
     """
     conn = get_connection()
     with _lock:
         remaining = conn.execute(
             """
             SELECT COUNT(*) FROM rating_pool p
-            WHERE NOT EXISTS (
+            WHERE EXISTS (
+              SELECT 1 FROM remarks a
+              WHERE a.doc_id = p.doc_id AND a.page_num = p.page_num
+                AND a.remark_id = p.remark_id
+                AND a.status IN ('published', 'draft')
+            ) AND NOT EXISTS (
               SELECT 1 FROM survey_answers s
               WHERE s.respondent_id = ? AND s.doc_id = p.doc_id
                 AND s.page_num = p.page_num AND s.remark_id = p.remark_id
@@ -2808,7 +2834,12 @@ def pool_pick(respondent_id: int, limit: int = SURVEY_BATCH_SIZE) -> Dict[str, A
         rows = conn.execute(
             """
             SELECT p.doc_id, p.page_num, p.remark_id FROM rating_pool p
-            WHERE NOT EXISTS (
+            WHERE EXISTS (
+              SELECT 1 FROM remarks a
+              WHERE a.doc_id = p.doc_id AND a.page_num = p.page_num
+                AND a.remark_id = p.remark_id
+                AND a.status IN ('published', 'draft')
+            ) AND NOT EXISTS (
               SELECT 1 FROM survey_answers s
               WHERE s.respondent_id = ? AND s.doc_id = p.doc_id
                 AND s.page_num = p.page_num AND s.remark_id = p.remark_id

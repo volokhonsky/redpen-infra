@@ -41,7 +41,7 @@
     el('f-text').value = ann.text || '';
     fillCategories(ann.category);
     el('f-kind').value = ann.kind || 'minor';
-    el('f-status').value = ann.status === 'published' ? 'published' : 'draft';
+    el('f-status').value = W.editableStatus(ann.status);
     el('f-tags').value = visibleTags(ann).join(', ');
     el('f-summary').value = '';
     // Архивное замечание правке не подлежит: форма — только на чтение, пока
@@ -65,7 +65,10 @@
     el('f-purge').hidden = !(archived && W.isAdmin());
     el('f-archive-note').textContent = archived
       ? 'В архиве: со страницы читателя убрано, правка заблокирована.'
-      : '';
+      : (ann && ann.status === 'rejected')
+        ? 'Отклонено: на странице читателя не показывается, из рабочих списков ' +
+          'скрыто. Чтобы вернуть на доработку, поставьте статус «черновик».'
+        : '';
   }
 
   function updateHint(ann) {
@@ -474,11 +477,20 @@
   async function queueReject() {
     var item = state.queue.items[state.queue.index];
     if (!item) return;
-    if (!window.confirm('Отклонить замечание ' + item.remarkId +
-                        '? Оно будет отправлено в архив.')) return;
-    await apiMutate('DELETE', '/api/editor/' + encodeURIComponent(item.docId) + '/' +
-                    encodeURIComponent(item.pageNum) + '/' + encodeURIComponent(item.remarkId));
-    setStatus('Отклонён: ' + item.remarkId, false);
+    // Отклонение — отдельный статус, а не архив: решение по содержанию должно
+    // оставаться видимым (фильтр «отклонён», счётчик в параграфах), а архив —
+    // это уборка. Причина необязательна, но ради неё и спрашиваем: она ложится
+    // в резюме ревизии. «Отмена» в окне — передумали отклонять.
+    var reason = window.prompt('Отклонить замечание ' + item.remarkId +
+                               '? Причина (необязательно):', '');
+    if (reason === null) return;
+    reason = reason.trim();
+    await apiMutate('PATCH', '/api/editor/' + encodeURIComponent(item.docId) + '/' +
+                    encodeURIComponent(item.pageNum) + '/' + encodeURIComponent(item.remarkId) +
+                    '/status',
+                    { status: 'rejected',
+                      summary: (reason ? 'отклонено: ' + reason : 'отклонено в очереди').slice(0, 200) });
+    setStatus('Отклонено: ' + item.remarkId, false);
     advance();
   }
 
@@ -608,7 +620,7 @@
                      encodeURIComponent(ref.pageKey) + '/' + encodeURIComponent(ref.remarkId);
     var summary = body.summary;
 
-    if (body.status !== (before.status === 'published' ? 'published' : 'draft')) {
+    if (body.status !== W.editableStatus(before.status)) {
       await apiMutate('PATCH', editorPath + '/status',
                       { status: body.status, summary: summary });
     }
@@ -721,6 +733,7 @@
           '<option value="major">major</option><option value="minor">minor</option></select></label>' +
         '<label>Статус<select name="status"><option value="">Любой</option>' +
           '<option value="published">опубликован</option><option value="draft">черновик</option>' +
+          '<option value="rejected">отклонён</option>' +
           '</select></label>' +
         '<label>Категория<select name="category" id="sr-category"></select></label>' +
         '<label>Разметка<select name="categorySource"><option value="">любая</option>' +
@@ -834,7 +847,7 @@
         '<td class="app-nowrap">' + escapeHtml(label) + '</td>' +
         '<td>' + escapeHtml(a.kind) + '</td>' +
         '<td><span class="app-badge app-badge-' + escapeHtml(a.status) + '">' +
-          escapeHtml(a.status) + '</span></td>' +
+          escapeHtml(W.statusTitle(a.status)) + '</span></td>' +
         '<td class="app-nowrap">' + catDot(a.category) + escapeHtml(catTitle(a.category)) + '</td>' +
         '<td>' + escapeHtml(a.authorName || '—') + '</td>' +
         '<td class="app-nowrap">' + escapeHtml(formatDay(a.updatedAt)) + '</td>' +
@@ -846,6 +859,9 @@
             '<button type="button" class="sr-status"' + attrs + ' data-newstatus="' +
             (a.status === 'draft' ? 'published' : 'draft') + '">' +
             (a.status === 'draft' ? 'Опубликовать' : 'В черновик') + '</button>') +
+          (a.status === 'draft' ?
+            '<button type="button" class="app-btn-secondary sr-status"' + attrs +
+            ' data-newstatus="rejected">Отклонить</button>' : '') +
           (a.status === 'archived' ? '' :
             '<button type="button" class="app-btn-secondary sr-delete"' + attrs + '>В архив</button>') +
           '<button type="button" class="app-btn-secondary sr-history"' + attrs + '>История</button>' +

@@ -413,6 +413,27 @@
     await route();
   }
 
+  // --- статусы замечания --------------------------------------------------
+
+  //: Названия статусов для человека. Значения — колонка remarks.status.
+  var STATUS_TITLES = {
+    draft: 'черновик',
+    published: 'опубликован',
+    rejected: 'отклонён',
+    archived: 'в архиве'
+  };
+
+  function statusTitle(status) {
+    return STATUS_TITLES[status] || status || '';
+  }
+
+  //: Статус, который можно выбрать в форме. Архив в форме не выбирается (у него
+  //: своя кнопка), поэтому архивное показываем как черновик — форма у архивного
+  //: всё равно заблокирована.
+  function editableStatus(status) {
+    return (status === 'published' || status === 'rejected') ? status : 'draft';
+  }
+
   // --- сборка -------------------------------------------------------------
 
   W.el = el;
@@ -431,6 +452,8 @@
   W.renderPreview = renderPreview;
   W.renderBreadcrumbs = renderBreadcrumbs;
   W.catTitle = catTitle;
+  W.statusTitle = statusTitle;
+  W.editableStatus = editableStatus;
   W.fillCategorySelect = fillCategorySelect;
   W.SOURCE_LABELS = SOURCE_LABELS;
   W.catDot = catDot;
