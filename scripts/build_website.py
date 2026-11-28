@@ -117,6 +117,7 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 import blog as blog_builder  # noqa: E402  (после правки sys.path)
 import chapters  # noqa: E402
 import page_html  # noqa: E402
+import section_pages  # noqa: E402
 import sitemap  # noqa: E402
 
 def get_document_folders(specific_folders=None):
@@ -282,9 +283,20 @@ def generate_page_html(target_dir=None, document=None, specific_folders=None):
         paragraphs_path = os.path.join(project_root, 'redpen-content', doc, 'paragraphs_list.txt')
         try:
             chapters.generate(doc_dir, paragraphs_path)
+            # Между chapters.generate (он стирает отметки `hasPage`) и
+            # build_pages (ему они нужны для ссылок на страницы параграфов).
+            section_pages.build_section_pages(
+                doc_dir,
+                os.path.join(project_root, 'redpen-content', doc, section_pages.SECTIONS_DIRNAME),
+                current_timestamp,
+                auto_header=auto_hdr,
+            )
             page_html.build_pages(doc_dir, current_timestamp, auto_header=auto_hdr)
         except chapters.ChaptersError as e:
             print(f"Error building chapters for {doc}: {e}")
+            success = False
+        except section_pages.SectionPageError as e:
+            print(f"Error building section pages for {doc}: {e}")
             success = False
         except (OSError, ValueError, KeyError) as e:
             print(f"Error building per-page HTML for {doc}: {e}")
@@ -832,10 +844,19 @@ def create_index_page(target_dir=None, specific_folders=None):
         # Add cover if available
         cover_html = ""
         if doc.get('icon'):
-            cover_html = f"""
+            cover_img = f"""<img src="{doc['id']}/{doc['icon']}" alt="Обложка: {_esc(doc['title'], quote=True)}" width="104">"""
+            # Без разбора оглавление книги пусто (в нём только страницы с
+            # опубликованными замечаниями), поэтому обложка никуда не ведёт.
+            if has_remarks:
+                cover_html = f"""
           <a class="document-card__cover" href="{doc['id']}/index.html">
-            <img src="{doc['id']}/{doc['icon']}" alt="Обложка: {_esc(doc['title'], quote=True)}" width="104">
+            {cover_img}
           </a>"""
+            else:
+                cover_html = f"""
+          <span class="document-card__cover">
+            {cover_img}
+          </span>"""
 
         subtitle_html = ""
         if doc.get('subtitle'):
@@ -857,11 +878,12 @@ def create_index_page(target_dir=None, specific_folders=None):
             button_html = f"""<a class="btn" href="{doc['id']}/index.html">Открыть разбор</a>"""
             card_class = "document-card"
         else:
-            # Книга уже опубликована постранично, но разбора ещё нет — честно
-            # говорим об этом и всё равно даём открыть сам учебник.
+            # Разбора ещё нет — честно говорим об этом. Ссылки в книгу нет:
+            # оглавление показывает только страницы с опубликованным разбором
+            # и было бы пустым. Сами страницы по прямым адресам открываются.
             stats_html = """
             <p class="document-card__stats">Разбор ещё готовится</p>"""
-            button_html = f"""<a class="btn btn--ghost" href="{doc['id']}/index.html">Смотреть страницы</a>"""
+            button_html = ""
             card_class = "document-card document-card--pending"
 
         html_content += f"""        <article class="{card_class}">{cover_html}
