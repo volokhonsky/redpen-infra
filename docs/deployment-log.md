@@ -3005,3 +3005,51 @@ medinsky.net. Полный адрес взят из соседнего заме�
 голый URL перед той же ссылкой в оформленном виде в `ann-page11-1` (стр. 010) и
 картинка `images/202-afghanistan.jpeg` с относительным путём в черновике
 `ann-page203-1` (стр. 202).
+
+## 2026-11-28 — Статус замечания «отклонено» (`rejected`)
+
+Выложена ветка `remark-rejected-status` (коммит `e04a03c` в `redpen-infra`).
+767 тестов зелёные, `node --check` проходит. **Миграций нет:** на колонке
+`remarks.status` нет ограничения на значения, новый статус просто начинает
+записываться. Формат — `docs/remark_specification.md`, раздел «Отклонено».
+
+Порядок — сначала API, потом статика: новый `/work/` шлёт `status: "rejected"`,
+который старый API отбивал 400.
+
+### 0. Бэкап и сверка
+
+`VACUUM INTO` → `/root/backups/redpen-db/redpen-pre-rejected-20261128T193543Z.db`
+(7,6 МБ). Статусы до выкладки: `published` 69, `draft` 1230, `archived` 3.
+Прежние версии правленых файлов — `/root/backups/infra-pre-rejected/`.
+Контрольные суммы пяти файлов API на проде и пяти файлов `/work/` в клоне
+`redpen-publish` совпали с прежним коммитом — расхождений нет.
+
+### 1. API
+
+scp `scripts/api/{db,main,remark_actions}.py`, `scripts/api/README.md`,
+`scripts/ops/redpen_stats.py` → `docker compose up -d --build api`. Лог старта:
+`Application startup complete`, затем `startup publish_all pages=315 failed=0`.
+
+### 2. Статика
+
+`templates/work/{core.js,index.html,pages.js,remarks.js,work.css}` →
+`redpen-publish/work/`, коммит `ce72d58`, push, вебхук довёл `/srv/repo`,
+`docker restart redpen-content-sync-1` → `Publish complete`. Полная пересборка
+не делалась: менялись только файлы `/work/`.
+
+### Проверено на проде
+
+- `main.EDITABLE_STATUSES` в контейнере — `('draft', 'published', 'rejected')`;
+- на боевой базе (только чтение): `get_stats` отдаёт `rejected: 0`, сводка
+  параграфов — `counts.rejected`, `count_remarks` без статуса — 1299 (как до
+  выкладки), `pool_pick` — остаток 33 (пул не сузился: отклонённых пока нет);
+- `/api/health` → 200, анонимно `/api/remarks?status=rejected` → 401;
+- на сайте `work/core.js`, `work/remarks.js`, `work/index.html` содержат
+  `rejected`; `/`, `/work/`, `/medinsky11klass/`, `pages/17/`, `/survey/` → 200;
+- шесть контейнеров `Up`.
+
+**Не проверено на проде:** само отклонение через интерфейс — требует
+Google-входа владельца. Покрыто `tests/test_remark_rejected.py`.
+
+Попутная правка: отчёт покрытия в `scripts/ops/redpen_stats.py` считал архивные
+замечания опубликованными; теперь учитываются только `published` и `draft`.
