@@ -29,6 +29,8 @@ ACTIONS = (
     "kind",        # major ⇄ minor
     "publish",     # draft → published
     "unpublish",   # published → draft
+    "reject",      # → rejected (вердикт «не годится», обратимо)
+    "unreject",    # rejected → draft/published
     "archive",     # → archived (обратимо, доступно редактору)
     "delete",      # → deleted (легаси: до 2026-09 так называлась архивация)
     "restore",     # archived/deleted → published/draft
@@ -61,6 +63,8 @@ LABELS = {
     "kind": "смена вида",
     "publish": "публикация",
     "unpublish": "возврат в черновики",
+    "reject": "отклонено",
+    "unreject": "отмена отклонения",
     "archive": "в архив",
     "delete": "удаление",
     "restore": "восстановление",
@@ -130,10 +134,16 @@ def diff_snapshots(prev: Optional[Dict[str, Any]], cur: Dict[str, Any]) -> List[
         elif new_status == "deleted":
             # Легаси: в снапшотах до 2026-09 архивация записана как 'deleted'.
             found.add("delete")
+        elif new_status == "rejected":
+            found.add("reject")
         elif old_status in ("archived", "deleted"):
             # Из архива возвращаются и в публикацию, и в черновики; сам факт
             # возврата важнее того, куда именно, — куда, видно по снимку.
             found.add("restore")
+        elif old_status == "rejected":
+            # Из отклонённых возвращаются чаще всего в черновики, на доработку;
+            # куда именно — видно по снимку.
+            found.add("unreject")
         elif new_status == "published":
             found.add("publish")
         elif new_status == "draft":

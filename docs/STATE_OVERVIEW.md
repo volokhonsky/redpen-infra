@@ -130,6 +130,10 @@ git redpen-publish ──▶ content-sync ──▶ тот же том, но К�
   оставляя одну запись `remark_history` с `action='purge'`. Архив нигде не
   показывается сам: `GET /api/remarks` без `status=` его не отдаёт
   (`includeArchived=true` или `status=archived` — отдаёт).
+- **Отклонено — вердикт, а не архив.** `status='rejected'` ставится обычным
+  `PATCH .../status`, обратимо им же; в статику не попадает, из рабочих
+  списков скрыто (`status=rejected` / `includeRejected=true` — показывает),
+  в опросе не раздаётся. См. `docs/remark_specification.md`, «Отклонено».
 - **Личность не восстанавливается.** Система хранит о человеке
   `HMAC(IDENTITY_PEPPER, google_sub)` и выбранный им псевдоним; email, имя и
   аватар не читаются из токена вовсе. Нормативный документ —

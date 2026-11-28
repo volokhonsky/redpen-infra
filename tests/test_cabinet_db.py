@@ -170,8 +170,10 @@ def test_get_stats_counts_per_doc_and_status():
 
     stats = db.get_stats()
     by_doc = {d["docId"]: d for d in stats["docs"]}
-    assert by_doc["doc1"] == {"docId": "doc1", "published": 1, "draft": 1, "archived": 1}
-    assert by_doc["doc2"] == {"docId": "doc2", "published": 1, "draft": 0, "archived": 0}
+    assert by_doc["doc1"] == {"docId": "doc1", "published": 1, "draft": 1,
+                              "rejected": 0, "archived": 1}
+    assert by_doc["doc2"] == {"docId": "doc2", "published": 1, "draft": 0,
+                              "rejected": 0, "archived": 0}
 
 
 def test_get_stats_recent_activity_last_ten():

@@ -207,8 +207,12 @@ def load_coverage(content_db: str) -> Dict[Tuple[str, str], Dict[str, int]]:
     out: Dict[Tuple[str, str], Dict[str, int]] = defaultdict(
         lambda: {"published": 0, "draft": 0})
     for doc_id, page_num, status, count in rows:
-        key = (doc_id, str(page_num))
-        out[key][status if status in ("published", "draft") else "published"] += count
+        # Покрытие — то, что читатель может увидеть. Отклонённые и архивные
+        # со страницы убраны, и считать их опубликованными значило бы завышать
+        # покрытие (до 2026-11 так и было).
+        if status not in ("published", "draft"):
+            continue
+        out[(doc_id, str(page_num))][status] += count
     return out
 
 
