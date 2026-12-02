@@ -41,6 +41,15 @@ def legacy_kind(kind: str) -> str:
     return _LEGACY_KIND_BY_KIND.get(kind, kind)
 
 
+#: Рабочие теги, которые в статику не выносятся никогда. Читатель видит теги
+#: меткой под замечанием, а эти касаются только порядка работы, а не
+#: содержания. `provisional` — «условно одобрено»: замечание опубликовано, но
+#: владелец его ещё не отсмотрел (с 2026-12-03, docs/remark_specification.md,
+#: раздел «Условно одобрено»). Метка «не проверено» у читателя не нужна по
+#: решению владельца, а в розданных офлайн-копиях она устарела бы навсегда.
+PRIVATE_TAGS = frozenset({"provisional"})
+
+
 def _render_item(ann: Dict[str, Any], draft: bool = False, with_tags: bool = True) -> Dict[str, Any]:
     item: Dict[str, Any] = {"id": ann["remarkId"], "text": ann["text"]}
     if with_tags:
@@ -55,7 +64,7 @@ def _render_item(ann: Dict[str, Any], draft: bool = False, with_tags: bool = Tru
         return item
     # `status` is canonical in the DB; the static file mirrors it as a tag so
     # the viewer has one uniform thing to filter on (?tags= / ?notags=).
-    tags = list(ann.get("tags") or [])
+    tags = [t for t in (ann.get("tags") or []) if t not in PRIVATE_TAGS]
     if draft:
         item["draft"] = True
         tags = ["draft"] + tags

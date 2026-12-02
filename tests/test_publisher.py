@@ -139,6 +139,18 @@ def test_render_page_static_carries_tags():
     assert publisher.render_page_static("doc1", "006")[0]["tags"] == ["framing", "omission"]
 
 
+def test_render_page_static_drops_the_provisional_tag():
+    # «Условно одобрено» — рабочая пометка, читателю она не показывается.
+    db.upsert_remark_db("doc1", "006", "p-1", "minor", "live", tags=["provisional", "omission"])
+    db.upsert_remark_db("doc1", "006", "p-2", "minor", "only", tags=["provisional"])
+    static = {r["id"]: r for r in publisher.render_page_static("doc1", "006")}
+    assert static["p-1"]["tags"] == ["omission"]
+    assert "tags" not in static["p-2"]
+    # В базе и в API тег остаётся — по нему работает фильтр в /work/.
+    rows = db.list_remarks(doc_id="doc1", tag="provisional", limit=10)
+    assert {r["remarkId"] for r in rows} == {"p-1", "p-2"}
+
+
 def test_render_page_excludes_drafts():
     db.upsert_remark_db("doc1", "006", "p-1", "minor", "live")
     db.upsert_remark_db("doc1", "006", "d-1", "minor", "wip", status="draft")

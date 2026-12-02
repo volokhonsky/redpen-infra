@@ -3179,3 +3179,52 @@ Google-входа владельца. Покрыто `tests/test_remark_rejected
 добавлен в допустимые `--from`/`--to`. Тест —
 `tests/test_bulk_set_status.py::test_reject_and_reselect_rejected`. Скрипт
 скопирован scp в `infra/scripts/api/`, образ API пересобран.
+
+## 2026-12-03 — «Условно одобрено»: 40 черновиков стр. 3—31 опубликованы с тегом `provisional`
+
+Задача владельца: до приёмки поднять часть черновиков стр. 2—37 (вводные +
+§1—§3) в опубликованные так, чтобы на странице было не больше трёх
+опубликованных замечаний. Где их уже три и больше — ничего не трогать.
+«Условно одобрено» — значит опубликовано, но владельцем ещё не отсмотрено.
+
+Сделано тегом `provisional` поверх `status='published'`, а не шестым
+значением `status` (решение владельца). Читатель разницы не видит: публикатор
+вырезает тег из статики (`publisher.PRIVATE_TAGS`), иначе просмотрщик показал
+бы его меткой под замечанием. Формат — `docs/remark_specification.md`, раздел
+«Условно одобрено». Тест —
+`tests/test_publisher.py::test_render_page_static_drops_the_provisional_tag`.
+
+Отбор (делал агент, владелец не смотрел): из черновиков страницы брались
+сначала `major` с `confidence:high` и источником; пропускались
+`confidence:low` (ann-p013-2), повторы соседнего замечания (ann-i005-1 при
+ann-i005-2, ann-p012-1 при ann-p012-4) и тексты со служебными словами
+разбора (ann-i003-5 ссылается на «реестр типовых приёмов»). Утверждения
+«в учебнике нет ни слова» у ann-p011-1 («амнистия» — только стр. 62—67) и
+ann-p019-2 («ленд-лиз», «ЮНРРА» — нигде) сверены grep по `text/`. Список —
+`docs/launch/provisional-2026-12-03.txt`. Стр. 002, 027, 028, 032, 034—037:
+опубликованных меньше трёх, но черновиков нет — без изменений. Стр. 013:
+стало два (третий черновик — `confidence:low`).
+
+1. Бэкап: `VACUUM INTO` → `/root/backups/redpen-db/redpen-pre-provisional-20261202T233104Z.db`.
+   До: published 69, draft 1230, archived 3. Прежний `publisher.py` —
+   `/root/backups/infra-pre-provisional/` (совпадал с `HEAD`).
+2. API: scp `scripts/api/publisher.py` → `docker compose up -d --build api`,
+   `startup publish_all pages=315 failed=0`.
+3. `bulk_set_status.py --doc medinsky11klass --ids /tmp/provisional_ids.txt
+   --from draft --to published --add-tag provisional --summary "Условно
+   одобрено: опубликовано до приёмки владельцем"`: отчёт — 40 из 40 черновиков,
+   затем `--apply`, `publish_all` 315/0. После: published 109, draft 1190,
+   archived 3; тег `provisional` — 40 строк.
+4. С тома стянуты `medinsky11klass/{remarks,pages,index.html}`; затем
+   `build_website.py --skip-push` ради счётчиков титульной, ссылок `?only=` на
+   страницах §1—§2 и `sitemap.xml`. Отметки дат в блоге не коммитились.
+   134 пустых `remarks/page_NNN.json` (`[]`), которых нет на томе, в git
+   оставлены как были. Push `redpen-publish` a940f36,
+   `docker restart redpen-content-sync-1`.
+
+Проверено: титульная — «109 замечаний на 36 страницах»; в оглавлении
+появились стр. 11—20; стр. 3, 20 — по три замечания, 13 — два, 37 — одно;
+в HTML и JSON страниц слова `provisional` нет.
+
+Откат: `bulk_set_status.py --doc medinsky11klass --tag provisional --from
+published --to draft --remove-tag provisional --apply`.
