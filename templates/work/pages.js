@@ -58,7 +58,8 @@
     var status = el('sec-status').value;
     var category = el('sec-category').value;
     var source = el('sec-source').value;
-    if (status) params.push('status=' + encodeURIComponent(status));
+    var sf = W.statusFilterParams(status);
+    Object.keys(sf).forEach(function (k) { params.push(k + '=' + encodeURIComponent(sf[k])); });
     if (category) params.push('category=' + encodeURIComponent(category));
     if (source) params.push('categorySource=' + encodeURIComponent(source));
 
@@ -80,7 +81,8 @@
         '<td class="app-nowrap"><a href="' + href + '">' + escapeHtml(a.pageNum) + '</a></td>' +
         '<td class="app-nowrap' + (todo ? ' is-todo' : '') + '">' +
           catDot(a.category) + escapeHtml(catTitle(a.category)) + '</td>' +
-        '<td>' + escapeHtml(W.statusTitle(a.status)) + '</td>' +
+        '<td class="app-nowrap"><span class="app-rstatus app-rstatus-' + escapeHtml(W.remarkStatusKey(a)) + '">' +
+          escapeHtml(W.remarkStatusTitle(a)) + '</span></td>' +
         '<td><a href="' + href + '">' + escapeHtml((a.text || '').slice(0, 120)) + '</a></td>' +
         '<td class="app-nowrap">' + escapeHtml(formatDay(a.updatedAt)) + '</td>' +
       '</tr>';

@@ -68,7 +68,11 @@
       : (ann && ann.status === 'rejected')
         ? 'Отклонено: на странице читателя не показывается, из рабочих списков ' +
           'скрыто. Чтобы вернуть на доработку, поставьте статус «черновик».'
-        : '';
+        : W.isProvisional(ann)
+          ? 'Условно одобрено: читателю показано, но владелец ещё не отсмотрел. ' +
+            'Отсмотрели и годится — уберите тег provisional (или «Принять» в ' +
+            'очереди «условно одобренные»).'
+          : '';
   }
 
   function updateHint(ann) {
@@ -348,6 +352,8 @@
     if (sectionId) params.push('section=' + encodeURIComponent(sectionId));
     if (mode === 'drafts') {
       params.push('status=draft');
+    } else if (mode === 'provisional') {
+      params.push('status=published', 'tag=' + encodeURIComponent(W.PROVISIONAL_TAG));
     } else {
       // Всё, чего человек ещё не подтверждал: дефолт, догадка по тегам и
       // предложение агента. Три запроса вместо одного — фильтр по источнику
@@ -359,7 +365,7 @@
   }
 
   async function fetchQueueItems(mode, sectionId) {
-    if (mode === 'drafts') {
+    if (mode === 'drafts' || mode === 'provisional') {
       var data = await apiGet('/api/remarks?' + queueParams(mode, sectionId).join('&'));
       return data.items || [];
     }
@@ -454,7 +460,10 @@
                encodeURIComponent(item.pageNum) + '/' + encodeURIComponent(item.remarkId);
     // Резюме проставляется само: приёмка — действие однотипное, и заставлять
     // писать его руками на каждое замечание значит не разобрать очередь.
-    var summary = el('q-mode').value === 'drafts' ? 'приёмка черновика' : 'категория подтверждена';
+    var mode = el('q-mode').value;
+    var summary = mode === 'drafts' ? 'приёмка черновика'
+      : mode === 'provisional' ? 'отсмотрено: условное одобрение снято'
+      : 'категория подтверждена';
     var status = el('q-status').value;
     var category = el('q-category').value;
 
@@ -470,8 +479,22 @@
     if (status !== item.status) {
       await apiMutate('PATCH', path + '/status', { status: status, summary: summary });
     }
+    await dropProvisional(item, path, summary);
     setStatus('Принято: ' + item.remarkId, false);
     advance();
+  }
+
+  //: Отсмотренное замечание перестаёт быть условно одобренным, чем бы ни
+  //: кончилась приёмка: принято, возвращено в черновики или отклонено.
+  async function dropProvisional(item, path, summary) {
+    var tags = (item.tags || []).filter(function (t) {
+      return t.indexOf('cat:') !== 0 && t !== 'draft';
+    });
+    if (tags.indexOf(W.PROVISIONAL_TAG) === -1) return;
+    await apiMutate('PATCH', path + '/tags', {
+      tags: tags.filter(function (t) { return t !== W.PROVISIONAL_TAG; }),
+      summary: summary
+    });
   }
 
   async function queueReject() {
@@ -490,6 +513,9 @@
                     '/status',
                     { status: 'rejected',
                       summary: (reason ? 'отклонено: ' + reason : 'отклонено в очереди').slice(0, 200) });
+    await dropProvisional(item, '/api/editor/' + encodeURIComponent(item.docId) + '/' +
+                          encodeURIComponent(item.pageNum) + '/' + encodeURIComponent(item.remarkId),
+                          'отклонено в очереди');
     setStatus('Отклонено: ' + item.remarkId, false);
     advance();
   }
@@ -732,7 +758,9 @@
         '<label>Вид<select name="kind"><option value="">Любой</option>' +
           '<option value="major">major</option><option value="minor">minor</option></select></label>' +
         '<label>Статус<select name="status"><option value="">Любой</option>' +
-          '<option value="published">опубликован</option><option value="draft">черновик</option>' +
+          '<option value="published">опубликован (весь)</option>' +
+          '<option value="provisional">условно одобрен</option>' +
+          '<option value="draft">черновик</option>' +
           '<option value="rejected">отклонён</option>' +
           '</select></label>' +
         '<label>Категория<select name="category" id="sr-category"></select></label>' +
@@ -769,6 +797,9 @@
         var v = (f.get(name) || '').trim();
         if (v) filters[name] = v;
       });
+      // «Условно одобрен» — не статус, а тег поверх опубликованного; выбор
+      // в фильтре статуса пересиливает фильтр по тегу.
+      if (filters.status) Object.assign(filters, W.statusFilterParams(filters.status));
       state.search.filters = filters;
       loadSearch(true).catch(function () {});
     });
@@ -846,8 +877,8 @@
         '<td>' + escapeHtml(a.docId) + '</td>' +
         '<td class="app-nowrap">' + escapeHtml(label) + '</td>' +
         '<td>' + escapeHtml(a.kind) + '</td>' +
-        '<td><span class="app-badge app-badge-' + escapeHtml(a.status) + '">' +
-          escapeHtml(W.statusTitle(a.status)) + '</span></td>' +
+        '<td><span class="app-badge app-badge-' + escapeHtml(W.remarkStatusKey(a)) + '">' +
+          escapeHtml(W.remarkStatusTitle(a)) + '</span></td>' +
         '<td class="app-nowrap">' + catDot(a.category) + escapeHtml(catTitle(a.category)) + '</td>' +
         '<td>' + escapeHtml(a.authorName || '—') + '</td>' +
         '<td class="app-nowrap">' + escapeHtml(formatDay(a.updatedAt)) + '</td>' +

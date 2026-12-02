@@ -427,6 +427,33 @@
     return STATUS_TITLES[status] || status || '';
   }
 
+  //: «Условно одобрено» — не значение status, а тег поверх опубликованного:
+  //: читателю показано, владелец ещё не отсмотрел (docs/remark_specification.md,
+  //: раздел «Условно одобрено»). В статику тег не попадает, здесь — виден.
+  var PROVISIONAL_TAG = 'provisional';
+
+  function isProvisional(ann) {
+    return !!(ann && ann.status === 'published' &&
+              (ann.tags || []).indexOf(PROVISIONAL_TAG) !== -1);
+  }
+
+  //: Статус замечания для человека с учётом условного одобрения.
+  function remarkStatusTitle(ann) {
+    return isProvisional(ann) ? 'условно одобрен' : statusTitle(ann && ann.status);
+  }
+
+  //: Ключ для класса значка: условно одобренное красится отдельно.
+  function remarkStatusKey(ann) {
+    return isProvisional(ann) ? 'provisional' : ((ann && ann.status) || '');
+  }
+
+  //: Фильтр «Статус» в списках предлагает «условно одобрен» как статус, а API
+  //: понимает это как status=published плюс tag=provisional.
+  function statusFilterParams(value) {
+    if (value === 'provisional') return { status: 'published', tag: PROVISIONAL_TAG };
+    return value ? { status: value } : {};
+  }
+
   //: Статус, который можно выбрать в форме. Архив в форме не выбирается (у него
   //: своя кнопка), поэтому архивное показываем как черновик — форма у архивного
   //: всё равно заблокирована.
@@ -453,6 +480,11 @@
   W.renderBreadcrumbs = renderBreadcrumbs;
   W.catTitle = catTitle;
   W.statusTitle = statusTitle;
+  W.PROVISIONAL_TAG = PROVISIONAL_TAG;
+  W.isProvisional = isProvisional;
+  W.remarkStatusTitle = remarkStatusTitle;
+  W.remarkStatusKey = remarkStatusKey;
+  W.statusFilterParams = statusFilterParams;
   W.editableStatus = editableStatus;
   W.fillCategorySelect = fillCategorySelect;
   W.SOURCE_LABELS = SOURCE_LABELS;
