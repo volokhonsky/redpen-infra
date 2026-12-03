@@ -3263,3 +3263,14 @@ git от тома он рискует затереть свежие `pages/`. С
 
 Проверено: `https://medinsky.net/parody/merz1.pdf` и `merz2.pdf` → 200,
 `application/pdf`, размеры совпадают с локальными.
+
+## 2026-12-03 — `/parody/medinsky11klass.pdf`: PDF учебника 11 класса
+
+По решению владельца в тот же каталог `parody/` положен исходный PDF учебника
+11 класса (`redpen-content/medinski.pdf`, 448 стр., 41,5 МБ) под именем
+`medinsky11klass.pdf`. Коммит 9659791 в `redpen-publish`, push; файл
+скопирован прямо в том `redpen_public`, без рестарта content-sync (причина —
+в предыдущей записи). Ссылок с сайта нет.
+
+Проверено: `https://medinsky.net/parody/medinsky11klass.pdf` → 200,
+`application/pdf`, 41538387 байт — совпадает с исходником.
