@@ -117,6 +117,19 @@ def test_reader_page_is_replaced_atomically(tmp_path, monkeypatch):
     assert [p.name for p in tmp_path.iterdir()] == ["index.html"]
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root пишет в любой каталог")
+def test_page_in_a_read_only_directory_is_written_in_place(tmp_path):
+    """Права оглавления на проде: файл принадлежит API, каталог книги — root."""
+    path = tmp_path / "index.html"
+    path.write_text("старое", encoding="utf-8")
+    tmp_path.chmod(0o555)
+    try:
+        assert page_html._write_page_preserving_stamp(str(path), "новое") is True
+    finally:
+        tmp_path.chmod(0o755)
+    assert path.read_text(encoding="utf-8") == "новое"
+
+
 def test_reader_page_stays_readable_for_nginx(tmp_path):
     path = tmp_path / "index.html"
     page_html._write_page_preserving_stamp(str(path), "страница")
