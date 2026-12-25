@@ -93,8 +93,7 @@ def migrated(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", path)
     db.init_db()
     yield db.get_connection()
-    db._conn.close()
-    db._conn = None
+    db.close()
 
 
 # --------------------------------------------------------------------------
@@ -144,8 +143,7 @@ def test_migration_is_idempotent(migrated, tmp_path):
     """Второй запуск на уже мигрированной базе не должен ни падать, ни менять её."""
     before = migrated.execute(
         "SELECT kind, COUNT(*) FROM remarks GROUP BY kind ORDER BY kind").fetchall()
-    db._conn.close()
-    db._conn = None
+    db.close()
     db.init_db()
     after = db.get_connection().execute(
         "SELECT kind, COUNT(*) FROM remarks GROUP BY kind ORDER BY kind").fetchall()
@@ -162,8 +160,7 @@ def test_empty_review_table_is_dropped_but_a_filled_one_is_kept(tmp_path, monkey
     tables = {r[0] for r in db.get_connection().execute(
         "SELECT name FROM sqlite_master WHERE type='table'")}
     assert "remark_reviews" in tables and "annotation_reviews" not in tables
-    db._conn.close()
-    db._conn = None
+    db.close()
 
 
 # --------------------------------------------------------------------------

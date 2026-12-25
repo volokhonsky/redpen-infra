@@ -22,11 +22,8 @@ Usage:
 """
 
 import argparse
-import os
-import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import _paths  # noqa: E402,F401
 
 import db  # noqa: E402
 
@@ -73,7 +70,7 @@ def main() -> int:
         print("\n[dry-run] ничего не записано; повторите с --apply")
         return 0
 
-    with db._lock:  # noqa: SLF001
+    with db.lock:  # noqa: SLF001
         cur = conn.execute(
             "UPDATE remark_ratings SET value = 2 WHERE scale = ? AND value > 2",
             (SCALE,),

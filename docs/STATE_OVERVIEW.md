@@ -114,8 +114,10 @@ git redpen-publish ──▶ content-sync ──▶ тот же том, но К�
 | семь категорий приёмов | `scripts/annotation_categories.py` + двойник `templates/js/redpen-categories.js` |
 | виды замечаний и прежние имена | `scripts/remark_kinds.py` |
 | сборка сайта | `scripts/build_website.py` |
-| эндпоинты, роли, CSRF | `scripts/api/main.py` |
-| схема и все запросы к базе | `scripts/api/db.py` |
+| сборка приложения API | `scripts/api/main.py` |
+| эндпоинты | `scripts/api/web/routes_*.py` |
+| роли, CSRF, проверка запросов, частота | `scripts/api/web/{access,validation,limits}.py` |
+| схема, миграции и все запросы к базе | `scripts/api/store/` (`db.py` — перечень имён) |
 | рендер статики из базы | `scripts/api/publisher.py` |
 | словарь действий над замечанием | `scripts/api/remark_actions.py` |
 | шкалы оценок | `scripts/api/rating_scales.py` |

@@ -17,14 +17,8 @@ import publisher  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
-def _fresh_db(tmp_path, monkeypatch):
-    db_path = os.path.join(tmp_path, "redpen.db")
-    monkeypatch.setattr(config, "DB_PATH", db_path)
+def _fresh_db(fresh_db, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "PUBLISH_DIR", os.path.join(tmp_path, "public"))
-    db.init_db()
-    yield
-    db._conn.close()
-    db._conn = None
 
 
 def test_render_page_bare_array_with_coords():

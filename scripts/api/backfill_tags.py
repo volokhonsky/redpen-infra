@@ -19,12 +19,10 @@ This script never publishes -- run publish_all() (or restart the API) after.
 """
 
 import argparse
-import os
 import sys
 from typing import Dict, List, Optional
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import _paths  # noqa: E402,F401
 
 import db  # noqa: E402
 import page_files  # noqa: E402

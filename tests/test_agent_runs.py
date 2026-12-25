@@ -5,30 +5,20 @@
 вопрос «откуда взялась эта формулировка» остаётся без ответа.
 """
 
-import os
 
 import pytest
 
 pytest.importorskip("fastapi")
 
-import config  # noqa: E402
 import db  # noqa: E402
 
 
-@pytest.fixture(autouse=True)
-def _fresh_db(tmp_path, monkeypatch):
-    db_path = os.path.join(tmp_path, "redpen.db")
-    monkeypatch.setattr(config, "DB_PATH", db_path)
-    db.init_db()
-    yield
-    if db._conn is not None:
-        db._conn.close()
-    db._conn = None
+pytestmark = pytest.mark.usefixtures("fresh_db")
 
 
 def _agent(name="classifier"):
     conn = db.get_connection()
-    with db._lock:
+    with db.lock:
         cur = conn.execute(
             "INSERT INTO users (role, created_at, kind, display_name) "
             "VALUES ('editor', '2026-08-21T00:00:00', 'agent', ?)",

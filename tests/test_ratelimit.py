@@ -12,6 +12,7 @@ pytest.importorskip("fastapi")
 import config  # noqa: E402
 import main  # noqa: E402
 import ratelimit  # noqa: E402
+from web import access, limits  # noqa: E402
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -119,8 +120,8 @@ def test_eviction_keeps_the_buckets_that_are_being_spent():
 @pytest.fixture
 def strict(monkeypatch):
     """Заменяем вёдра на заведомо тесные, чтобы не слать сотни запросов."""
-    monkeypatch.setattr(main, "_rate_general", ratelimit.TokenBucket(600, 3))
-    monkeypatch.setattr(main, "_rate_auth", ratelimit.TokenBucket(60, 2))
+    monkeypatch.setattr(limits, "rate_general", ratelimit.TokenBucket(600, 3))
+    monkeypatch.setattr(limits, "rate_auth", ratelimit.TokenBucket(60, 2))
     return TestClient(main.app)
 
 
@@ -143,7 +144,7 @@ def test_health_is_never_limited(strict):
 
 def test_login_has_its_own_stricter_limit(strict, monkeypatch):
     monkeypatch.setattr(config, "GOOGLE_CLIENT_ID", "test-client")
-    monkeypatch.setattr(main, "verify_google_token", lambda credential: {"sub": credential})
+    monkeypatch.setattr(access, "verify_google_token", lambda credential: {"sub": credential})
     # Своё ведро: два запроса проходят, третий — нет, хотя общий предел щедрее.
     first = strict.post("/api/auth/google", json={"credential": "x"})
     second = strict.post("/api/auth/google", json={"credential": "x"})

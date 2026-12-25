@@ -1,10 +1,23 @@
 # RedPen API
 
 FastAPI-сервис для редактирования замечаний.
-Каноническая реализация: `scripts/api` (`main.py`, `db.py`, `publisher.py`,
-`config.py`).
+Каноническая реализация — `scripts/api`:
 
-С этапа 2 замечания редактора хранятся в SQLite (`db.py`, таблицы
+- `main.py` — сборка приложения: middleware, подключение маршрутов, старт;
+- `web/` — маршруты по темам (`routes_auth`, `routes_admin`, `routes_editor`,
+  `routes_remarks`, `routes_feedback`, `routes_survey`) и общее для них: роли и
+  сессии (`access`), проверка запросов (`validation`), частота (`limits`),
+  журнал (`logs`);
+- `store/` — база: соединение, схема, миграции и запросы по темам. `db.py` —
+  перечень имён из `store/`, своего кода в нём нет;
+- `publisher.py` — запись статики, `config.py` — переменные окружения;
+- `_paths.py` — единственное место, где правится `sys.path`.
+
+**Новая миграция** — функция в `store/migrations.py` и строка в конце списка
+`AFTER_DDL`. Применённые записаны в таблице `schema_migrations` и повторно не
+выполняются, поэтому имя строки потом менять нельзя.
+
+С этапа 2 замечания редактора хранятся в SQLite (таблицы
 `remarks`/`remark_history`), а не в файлах. При каждой мутации
 `publisher.py` делает два шага: пишет «голый массив»
 `<docId>/remarks/page_NNN.json` и перерисовывает
@@ -302,7 +315,7 @@ CSRF, а токен, недоступный чужому сайту, снима�
 Роль `reviewer` **упразднена 2026-08-31**. Она обещала отделить «принимать
 чужое» от «писать», но ни одна ветка кода этого не делала: в API она была
 равна `editor`, а кабинет её не пускал вовсе. Существующие строки переводит
-`db._retire_reviewer_role` при старте; запросить эту роль в приглашении или в
+миграция `2026-08-31-retire-reviewer`; запросить эту роль в приглашении или в
 смене роли теперь — `400`.
 
 **Круг участников закрыт.** Роль выдаётся приглашением при первом входе и
@@ -375,7 +388,7 @@ curl -s -b /tmp/redpen.cookies -X POST http://localhost:8080/api/editor/medinsky
 `fastapi.TestClient`, без запуска сервера); БД замечаний — `tests/test_db.py` /
 `tests/test_remarks_db.py`; рендер/публикация — `tests/test_publisher.py`;
 CLI — `tests/test_import_remarks.py` / `tests/test_export_remarks.py`.
-Кабинет (стадия 3) — `tests/test_cabinet_db.py` (запросы в `db.py`) и
+Кабинет (стадия 3) — `tests/test_cabinet_db.py` (запросы к базе) и
 `tests/test_cabinet_api.py` (матрица прав anon/viewer/editor/admin на
 `/api/remarks`, `/api/history`, `/api/stats`, `/api/history/{id}/revert`,
 `/api/admin/users`). См. `tests/README.md`.

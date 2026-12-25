@@ -23,10 +23,7 @@ import secrets
 import sys
 from typing import Any, Dict, List, Optional, Tuple
 
-# Общий модуль категорий лежит в scripts/, а на sys.path у контейнера только
-# scripts/api (см. scripts/api/Dockerfile). Репозиторий скопирован целиком,
-# поэтому каталог достаточно добавить руками.
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import _paths  # noqa: E402,F401
 
 import annotation_categories  # noqa: E402
 import config

@@ -27,9 +27,7 @@ LEGACY_USERS = [
 @pytest.fixture
 def legacy_db(tmp_path, monkeypatch):
     """База в том виде, в каком она лежит на проде до миграции."""
-    if db._conn is not None:
-        db._conn.close()
-        db._conn = None
+    db.close()
     path = os.path.join(tmp_path, "legacy.db")
     conn = sqlite3.connect(path)
     conn.executescript(
@@ -58,9 +56,7 @@ def legacy_db(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "IDENTITY_PEPPER", "migration-test-pepper")
     monkeypatch.setattr(config, "BOOTSTRAP_INVITE_CODE", "")
     yield path
-    if db._conn is not None:
-        db._conn.close()
-        db._conn = None
+    db.close()
 
 
 def _run(apply=False):

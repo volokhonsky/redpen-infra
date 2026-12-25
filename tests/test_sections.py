@@ -5,25 +5,16 @@
 вычисляет на лету, потому что контент-файлы ему недоступны.
 """
 
-import os
 
 import pytest
 
 pytest.importorskip("fastapi")
 
-import config  # noqa: E402
 import db  # noqa: E402
 import import_sections  # noqa: E402
 
 
-@pytest.fixture(autouse=True)
-def _fresh_db(tmp_path, monkeypatch):
-    db_path = os.path.join(tmp_path, "redpen.db")
-    monkeypatch.setattr(config, "DB_PATH", db_path)
-    db.init_db()
-    yield
-    db._conn.close()
-    db._conn = None
+pytestmark = pytest.mark.usefixtures("fresh_db")
 
 
 MANIFEST = {

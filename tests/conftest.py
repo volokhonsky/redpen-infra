@@ -34,6 +34,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Make the pure-Python modules importable without installing the package.
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 sys.path.insert(0, os.path.join(ROOT, "scripts", "api"))
+sys.path.append(os.path.join(ROOT, "scripts", "ops"))
 
 # Isolate all API side effects (inbox files, page writes, log files) into a
 # temporary directory so tests never touch real data or require /app to exist.
@@ -62,10 +63,26 @@ def _ensure_db_initialized():
     normally does this from a FastAPI startup hook, but plenty of tests use a
     bare ``TestClient(main.app)`` (no ``with`` block), which never runs
     startup. Idempotent and cheap, so just make sure it's ready before every
-    test regardless of what touched db._conn last (e.g. test_db.py resets it
-    to None between its own cases).
+    test regardless of who closed the connection last.
     """
     import db
 
-    if db._conn is None:
+    if not db.is_open():
         db.init_db()
+
+
+@pytest.fixture
+def fresh_db(tmp_path, monkeypatch):
+    """Своя пустая база на тест. Отдаёт путь к файлу.
+
+    Подключать на весь файл: `pytestmark = pytest.mark.usefixtures("fresh_db")`."""
+    import config
+    import db
+
+    path = os.path.join(tmp_path, "redpen.db")
+    monkeypatch.setattr(config, "DB_PATH", path)
+    monkeypatch.setattr(config, "BOOTSTRAP_INVITE_CODE", "")
+    db.close()
+    db.init_db()
+    yield path
+    db.close()

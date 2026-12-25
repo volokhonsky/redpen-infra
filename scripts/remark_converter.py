@@ -19,7 +19,6 @@ import json
 import glob
 import re
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import remark_kinds  # noqa: E402
 
 #: Прежние значения вида замечания (до 2026-08-29).

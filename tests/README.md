@@ -14,19 +14,25 @@ pip install -r tests/requirements.txt
 pytest            # Python 3.12, как в образе API; из корня репозитория; конфиг в pytest.ini
 ```
 
+Чистую базу даёт фикстура `fresh_db` из `conftest.py`: своя временная база на
+тест, соединение закрывается само. Новую копию этой заготовки не заводить.
+Подменять функцию нужно в модуле, где она живёт (`store.revisions`,
+`web.access`), а не в `db` или `main`.
+
 Модули:
 
 | Файл | Что покрывает |
 |---|---|
 | `test_remark_converter.py` | Конвертация Markdown ↔ JSON (`scripts/remark_converter.py`), round-trip |
-| `test_db.py` | Users/sessions/allowlist в SQLite (`scripts/api/db.py`, стадия 1) |
-| `test_remarks_db.py` | Таблицы `remarks`/`remark_history` в SQLite (`scripts/api/db.py`, стадия 2) |
+| `test_db.py` | Users/sessions/allowlist в SQLite (`scripts/api/store/people.py`) |
+| `test_remarks_db.py` | Таблицы `remarks`/`remark_history` в SQLite (`scripts/api/store/`) |
 | `test_publisher.py` | Рендер БД → голый массив, sha, запись `page_NNN.json` (`scripts/api/publisher.py`) |
 | `test_import_remarks.py` | CLI-импорт файлов в БД (`scripts/api/import_remarks.py`) |
 | `test_export_remarks.py` | CLI-экспорт БД в файлы (`scripts/api/export_remarks.py`) |
 | `test_api.py` | Эндпоинты FastAPI через `TestClient`: health, store, store-raw, editor GET/POST/PUT/DELETE, publish-all, auth |
+| `test_schema_migrations.py` | Журнал миграций: однократность, база без журнала, повтор после сбоя |
 | `test_auth.py` | Google-вход, роли, allowlist, publish-all (стадии 1–2) |
-| `test_survey.py` | Опрос `/survey/`: анонимный респондент, пул, ответы, лента (`scripts/api/main.py`, `db.py`) |
+| `test_survey.py` | Опрос `/survey/`: анонимный респондент, пул, ответы, лента (`web/routes_survey.py`, `store/survey.py`) |
 | `test_build_website.py` | Сборка сайта (`scripts/build_website.py`): per-document раскладка, `--remarks-from-md`, индексная страница |
 
 `test_build_website.py` строит сайт из синтетического мини-контента во временном

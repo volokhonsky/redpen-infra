@@ -24,6 +24,7 @@ from fastapi.testclient import TestClient
 import config  # noqa: E402  (imported after conftest sets env vars)
 import db  # noqa: E402  (imported after conftest sets env vars)
 import main  # noqa: E402  (imported after conftest sets env vars)
+from web import validation  # noqa: E402
 
 
 def _static_remarks(doc_id: str, page_num_str: str):
@@ -121,12 +122,12 @@ def test_editor_get_invalid_page_num(client, page_num):
     [("6", "006"), ("006", "006"), ("000", "000"), ("-1", "-01"), ("-01", "-01")],
 )
 def test_validate_page_key_normalizes(raw, expected):
-    assert main._validate_page_key(raw) == expected
+    assert validation.validate_page_key(raw) == expected
 
 
 @pytest.mark.parametrize("raw", ["abc", "1000", "--1", "", "1.5", "1 "])
 def test_validate_page_key_rejects_invalid(raw):
-    assert main._validate_page_key(raw) is None
+    assert validation.validate_page_key(raw) is None
 
 
 def test_page_key_short_and_zfilled_form_are_the_same_page(client):

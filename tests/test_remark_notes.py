@@ -5,7 +5,6 @@
 удаление, «решено» на корне и то, что комментарии не доезжают до статики.
 """
 
-import os
 
 import pytest
 
@@ -22,18 +21,8 @@ PAGE_KEY = "042"
 
 
 @pytest.fixture(autouse=True)
-def _fresh_db(tmp_path, monkeypatch):
+def _fresh_db(fresh_db, monkeypatch):
     monkeypatch.setattr(config, "GOOGLE_CLIENT_ID", "test-client-id.apps.googleusercontent.com")
-    monkeypatch.setattr(config, "BOOTSTRAP_INVITE_CODE", "")
-    monkeypatch.setattr(config, "DB_PATH", os.path.join(tmp_path, "redpen.db"))
-    if db._conn is not None:
-        db._conn.close()
-    db._conn = None
-    db.init_db()
-    yield
-    if db._conn is not None:
-        db._conn.close()
-    db._conn = None
 
 
 def _editor(monkeypatch, sub="note-editor"):

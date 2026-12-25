@@ -25,10 +25,8 @@ Matomo одни и те же строки дважды (сам импортёр 
 import argparse
 import json
 import os
-import sys
 from typing import Dict, List, Optional, Tuple
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import analytics  # noqa: E402
 import page_sections  # noqa: E402
 from log_files import log_files, open_log, signature  # noqa: E402

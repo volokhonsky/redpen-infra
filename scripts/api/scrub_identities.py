@@ -31,11 +31,9 @@
 """
 
 import argparse
-import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import _paths  # noqa: E402,F401
 
 import config  # noqa: E402
 import db  # noqa: E402
@@ -88,7 +86,7 @@ def main() -> int:
         print("[!] перед боевым запуском сделайте именной бэкап: VACUUM INTO")
         return 0
 
-    with db._lock:  # noqa: SLF001 — тот же приём, что в остальных backfill-скриптах
+    with db.lock:  # noqa: SLF001 — тот же приём, что в остальных backfill-скриптах
         for row in to_hash:
             conn.execute("UPDATE users SET sub_hash = ? WHERE id = ?",
                          (db.hash_subject(row["google_sub"]), row["id"]))

@@ -5,7 +5,7 @@ Usage:
     python backfill_history_changes.py [--doc <docId>] [--apply]
 
 Состав изменения (какие именно поля правка затронула) с 2026-08-30 вычисляется
-на записи, в `db._insert_history`. У ревизий, записанных раньше, колонка пуста.
+на записи, в `store.revisions.insert_history`. У ревизий, записанных раньше, колонка пуста.
 Этот скрипт проходит по цепочкам `(doc_id, page_num, remark_id)` в порядке `id`
 — порядок записи надёжнее `created_at`, у которого огрублена точность, а у
 импорта метки и вовсе одинаковы в пределах пакета — сравнивает соседние снимки
@@ -21,12 +21,9 @@ Usage:
 import argparse
 import collections
 import json
-import os
-import sys
 from typing import Any, Dict, List, Optional
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import _paths  # noqa: E402,F401
 
 import db  # noqa: E402
 import remark_actions  # noqa: E402
@@ -57,7 +54,7 @@ def compute(doc_id: Optional[str] = None) -> List[tuple]:
         sql += " WHERE doc_id = ?"
         params.append(doc_id)
     sql += " ORDER BY doc_id, page_num, remark_id, id"
-    with db._lock:  # noqa: SLF001 — тот же приём, что в backfill_tags.py
+    with db.lock:  # noqa: SLF001 — тот же приём, что в backfill_tags.py
         rows = conn.execute(sql, params).fetchall()
 
     out = []
@@ -123,7 +120,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     conn = db.get_connection()
     written = 0
-    with db._lock:  # noqa: SLF001
+    with db.lock:  # noqa: SLF001
         for hist_id, changes in pending:
             if changes is None:
                 continue

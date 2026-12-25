@@ -4,36 +4,25 @@
 базе заводит посторонний человек, и до 2026-09-05 ни срока, ни уборки у этих
 строк не было. Убирается только пустое: сказавший хоть слово остаётся.
 """
-import os
 from datetime import datetime, timedelta
 
 import pytest
 
 pytest.importorskip("fastapi")
 
-import config  # noqa: E402
 import db  # noqa: E402
+from store import survey  # noqa: E402
 
 
-@pytest.fixture(autouse=True)
-def fresh_db(tmp_path, monkeypatch):
-    monkeypatch.setattr(config, "DB_PATH", os.path.join(tmp_path, "redpen.db"))
-    if db._conn is not None:
-        db._conn.close()
-    db._conn = None
-    db.init_db()
-    yield
-    if db._conn is not None:
-        db._conn.close()
-    db._conn = None
+pytestmark = pytest.mark.usefixtures("fresh_db")
 
 
 def _age_session(session_id: int, days: int) -> None:
     stamp = (datetime.utcnow() - timedelta(days=days)).isoformat()
-    with db._lock:
-        db._conn.execute("UPDATE survey_sessions SET created_at = ? WHERE id = ?",
+    with db.lock:
+        db.get_connection().execute("UPDATE survey_sessions SET created_at = ? WHERE id = ?",
                          (stamp, session_id))
-        db._conn.commit()
+        db.get_connection().commit()
 
 
 def _pool_and_answer(session):
@@ -92,8 +81,8 @@ def test_without_apply_nothing_is_written():
 
 
 def _stored_last_seen(session_id):
-    with db._lock:
-        return db._conn.execute(
+    with db.lock:
+        return db.get_connection().execute(
             "SELECT last_seen_at FROM survey_sessions WHERE id = ?",
             (session_id,)).fetchone()["last_seen_at"]
 
@@ -121,6 +110,6 @@ def test_the_stamp_is_still_refreshed_once_the_window_passes(monkeypatch):
     db.get_session_by_token(session["token"])
     first = _stored_last_seen(session["sessionId"])
 
-    monkeypatch.setattr(db, "LAST_SEEN_GRANULARITY_SEC", 0)
+    monkeypatch.setattr(survey, "LAST_SEEN_GRANULARITY_SEC", 0)
     db.get_session_by_token(session["token"])
     assert _stored_last_seen(session["sessionId"]) != first

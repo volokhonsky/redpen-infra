@@ -9,14 +9,11 @@ Matomo, и второй копии таких данных мы не завод�
 
 import json
 import os
-import sys
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "scripts"))
-sys.path.insert(0, os.path.join(ROOT, "scripts", "ops"))
 
 import analytics  # noqa: E402
 import matomo_export  # noqa: E402

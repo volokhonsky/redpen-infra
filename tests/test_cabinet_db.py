@@ -4,7 +4,6 @@ C.1): list_remarks/count_remarks, list_history/get_history_record,
 list_users, get_stats.
 """
 
-import os
 
 import pytest
 
@@ -15,15 +14,8 @@ import db  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
-def _fresh_db(tmp_path, monkeypatch):
-    db_path = os.path.join(tmp_path, "redpen.db")
-    monkeypatch.setattr(config, "DB_PATH", db_path)
+def _fresh_db(fresh_db, monkeypatch):
     monkeypatch.setattr(config, "IDENTITY_PEPPER", "unit-test-pepper")
-    monkeypatch.setattr(config, "BOOTSTRAP_INVITE_CODE", "")
-    db.init_db()
-    yield
-    db._conn.close()
-    db._conn = None
 
 
 def _user(sub, name="Alice", role="editor"):

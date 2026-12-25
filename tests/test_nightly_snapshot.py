@@ -33,13 +33,8 @@ def _git(repo, *args):
 
 
 @pytest.fixture
-def repo(tmp_path, monkeypatch):
-    if db._conn is not None:
-        db._conn.close()
-        db._conn = None
-    monkeypatch.setattr(config, "DB_PATH", os.path.join(tmp_path, "redpen.db"))
+def repo(fresh_db, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "PUBLISH_DIR", "")  # публикация в том выключена
-
     path = os.path.join(tmp_path, "redpen-publish")
     os.makedirs(os.path.join(path, DOC))
     with open(os.path.join(path, DOC, "metadata.json"), "w", encoding="utf-8") as f:
@@ -47,11 +42,7 @@ def repo(tmp_path, monkeypatch):
     _git(path, "init", "-q")
     _git(path, "add", "-A")
     _git(path, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init")
-
-    db.init_db()
     yield path
-    db._conn.close()
-    db._conn = None
 
 
 def _run(repo, **kwargs):

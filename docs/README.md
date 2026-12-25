@@ -216,7 +216,7 @@ Compose (сервис `api`) за прокси Caddy. Полное описан�
   вместе с инбоксом этапа 0).
 - `GET /api/health` → `{"status":"ok"}`
 - `GET|POST|PUT|PATCH|DELETE /api/editor/{docId}/{pageNum}[/{remarkId}]` —
-  правка замечаний; канон — SQLite (`db.py`), каждая запись публикуется в
+  правка замечаний; канон — SQLite (`store/`), каждая запись публикуется в
   `PUBLISH_DIR` немедленно (`publisher.py`)
 - `GET /api/remarks`, `/api/history`, `/api/sections`, `/api/tags` — чтение
   для кабинета и редактора

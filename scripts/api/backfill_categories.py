@@ -31,13 +31,10 @@
 import argparse
 import collections
 import json
-import os
 import sqlite3
-import sys
 from typing import Any, Dict, List, Optional
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import _paths  # noqa: E402,F401
 
 import annotation_categories as ac  # noqa: E402
 import db  # noqa: E402
