@@ -51,7 +51,8 @@
     if (res.status === 403 && !isRetry) return mutate(method, path, body, true);
     if (res.status === 401) { handlers.onUnauthorized(); throw new Error('unauthorized'); }
     if (res.status === 409) {
-      handlers.onError('Страницу успели изменить в другом месте. Нажмите «Перечитать».');
+      handlers.onError('Замечание или страницу успели изменить в другом месте. ' +
+        'Скопируйте свой текст и нажмите «Перечитать».');
       throw new Error('conflict');
     }
     if (!res.ok) {

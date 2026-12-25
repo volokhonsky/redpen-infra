@@ -10,8 +10,7 @@
 <каталог-сборки> — результат `scripts/build_website.py --target-dir ...` с
 картинками книги. Стенд печатает READY и порты, кладёт их в stand.json рядом с
 собой и держится, пока его не убьют. Замечания берутся из redpen-publish:
-черновики при импорте отваливаются (тег `draft` зарезервирован) — это ожидаемо,
-для приёмки хватает опубликованных.
+черновики пропускаются — для приёмки хватает опубликованных.
 
 Ничего боевого стенд не трогает: своя временная БД, свой каталог публикации.
 """
@@ -49,7 +48,21 @@ import db, main, import_remarks  # noqa
 db.init_db()
 
 # Наполняем базу теми же замечаниями, что лежат в сборке
-src_remarks = os.path.join(ROOT, 'redpen-publish')
+# Теги `cat:*` в опубликованных файлах производные, импорт их отвергает —
+# поэтому берём копию без них: категория и так едет отдельным полем.
+src_remarks = os.path.join(STAND, 'import')
+src_doc = os.path.join(ROOT, 'redpen-publish', 'medinsky11klass', 'remarks')
+dst_doc = os.path.join(src_remarks, 'medinsky11klass', 'remarks')
+os.makedirs(dst_doc)
+for name in os.listdir(src_doc):
+    if not name.endswith('.json'):
+        continue
+    with open(os.path.join(src_doc, name), encoding='utf-8') as f:
+        items = [r for r in json.load(f) if not r.get('draft')]
+    for r in items:
+        r['tags'] = [t for t in r.get('tags') or [] if not t.startswith('cat:')]
+    with open(os.path.join(dst_doc, name), 'w', encoding='utf-8') as f:
+        json.dump(items, f, ensure_ascii=False)
 stats = import_remarks.run(src_remarks, doc_id='medinsky11klass',
                            overwrite=False, dry_run=False)
 print('import:', stats)

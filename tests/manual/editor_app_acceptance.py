@@ -18,7 +18,8 @@ from playwright.sync_api import sync_playwright
 SP = os.path.dirname(os.path.abspath(__file__))
 cfg = json.load(open(os.path.join(SP, 'stand.json')))
 BASE = 'http://127.0.0.1:%d' % cfg['static']
-DOC, PAGE = 'medinsky11klass', '065'
+# Страница, где есть опубликованные замечания: после открытия сайта это стр. 2—37.
+DOC, PAGE = 'medinsky11klass', '010'
 ok = []
 fail = []
 
@@ -50,6 +51,8 @@ with sync_playwright() as p:
     }""")
 
     page.goto(BASE + '/work/?api=' + str(cfg['static']) + '#/page/%s/%s' % (DOC, PAGE))
+    # Меняется только хеш, поэтому без перезагрузки остаётся экран входа.
+    page.reload()
     page.wait_for_selector('#view-page:not([hidden])', timeout=10000)
     page.wait_for_timeout(1200)
 

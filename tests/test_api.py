@@ -41,8 +41,9 @@ def _published_remarks(doc_id: str, page_num_str: str):
 def _without_legacy_keys(items):
     """Ответ API дублирует поля прежними именами (`annType`) — это временный
     мостик для клиентов редактора, которые переезжают отдельной выкладкой.
-    Сверять содержимое с опубликованным файлом надо без него."""
-    return [{k: v for k, v in item.items() if k not in ("annType", "annId")}
+    Сверять содержимое с опубликованным файлом надо без него и без номера
+    ревизии: он служебный и в статику не попадает."""
+    return [{k: v for k, v in item.items() if k not in ("annType", "annId", "revNo")}
             for item in items]
 
 

@@ -34,8 +34,45 @@ SESSION_TTL_SECONDS = 30 * 86400  # 30 days, matches the auth cookie max_age
 
 logger = logging.getLogger("redpen.api")
 
-_lock = threading.Lock()
 _conn: Optional[sqlite3.Connection] = None
+
+
+class _ConnectionLock:
+    """Замок на общее соединение, который не оставляет за собой чужих хвостов.
+
+    Соединение одно на весь процесс. Если запись падала между первым запросом и
+    `commit()`, незавершённая транзакция оставалась открытой, и следующее же
+    сохранение — чужое — фиксировало её остаток вместе со своим: замечание
+    появлялось без ревизии в журнале. Поэтому выход из блока по исключению
+    откатывает всё, что не зафиксировано.
+
+    Откат сделан здесь, а не в каждой функции: через `with _lock` идёт любая
+    работа с базой, включая служебные скрипты, и забыть его нельзя."""
+
+    def __init__(self) -> None:
+        self._mutex = threading.Lock()
+
+    def __enter__(self) -> "_ConnectionLock":
+        self._mutex.acquire()
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        try:
+            if exc_type is not None and _conn is not None and _conn.in_transaction:
+                _conn.rollback()
+        finally:
+            self._mutex.release()
+
+
+_lock = _ConnectionLock()
+
+
+class RevisionConflict(RuntimeError):
+    """Замечание успели изменить после того, как клиент его прочитал."""
+
+    def __init__(self, current: int) -> None:
+        super().__init__(f"remark is at revision {current}")
+        self.current = current
 
 
 def _now_iso() -> str:
@@ -442,6 +479,10 @@ def normalize_snapshot(snapshot: Dict[str, Any]) -> Dict[str, Any]:
         # Упразднённый general показываем как обычное замечание: тип без якоря
         # на скане больше не существует, см. docs/general-migration-map.json.
         out["kind"] = LEGACY_KINDS.get(kind, "minor" if kind == "general" else kind)
+    # Статус `deleted` упразднён в 2026-09 в пользу `archived`. Строки таблицы
+    # перевела миграция, а снимок без этого вернул бы старое значение при откате.
+    if out.get("status") == "deleted":
+        out["status"] = "archived"
     return out
 
 
@@ -1687,6 +1728,35 @@ def get_remark(doc_id: str, page_num: str, remark_id: str,
         return items[0]
 
 
+def _head_rev_no(conn: sqlite3.Connection, doc_id: str, page_num: str,
+                 remark_id: str) -> int:
+    """Номер последней ревизии замечания, 0 — ревизий нет. Вызывается под _lock."""
+    return conn.execute(
+        "SELECT MAX(rev_no) AS m FROM remark_history "
+        "WHERE doc_id = ? AND page_num = ? AND remark_id = ?",
+        (doc_id, page_num, remark_id),
+    ).fetchone()["m"] or 0
+
+
+def head_rev_no(doc_id: str, page_num: str, remark_id: str) -> int:
+    """Номер последней ревизии: клиент возвращает его как `baseRevNo`."""
+    conn = get_connection()
+    with _lock:
+        return _head_rev_no(conn, doc_id, page_num, remark_id)
+
+
+def page_rev_nos(doc_id: str, page_num: str) -> Dict[str, int]:
+    """Номера последних ревизий всех замечаний страницы: {remark_id: rev_no}."""
+    conn = get_connection()
+    with _lock:
+        rows = conn.execute(
+            "SELECT remark_id, MAX(rev_no) AS m FROM remark_history "
+            "WHERE doc_id = ? AND page_num = ? GROUP BY remark_id",
+            (doc_id, page_num),
+        ).fetchall()
+    return {row["remark_id"]: row["m"] or 0 for row in rows}
+
+
 def upsert_remark_db(
     doc_id: str,
     page_num: str,
@@ -1703,6 +1773,8 @@ def upsert_remark_db(
     category_source: Optional[str] = None,
     summary: Optional[str] = None,
     agent_run_id: Optional[int] = None,
+    base_rev_no: Optional[int] = None,
+    category_set_by: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Insert or update a remark by (doc_id, page_num, remark_id) and record
     the resulting state in remark_history, in the same transaction.
@@ -1725,7 +1797,16 @@ def upsert_remark_db(
     `category_source` moves only together with an explicit `category`: leaving the
     category alone must not silently promote a guess to 'human'. Passing a
     category without a source means a human set it (that is the editor's path);
-    CLI backfills name 'tags-backfill' or 'agent' for themselves."""
+    CLI backfills name 'tags-backfill' or 'agent' for themselves.
+
+    `category_set_by` нужен только откату: он возвращает прежнее решение вместе
+    с тем, кто его принял, а если это неизвестно — оставляет колонку пустой.
+    Во всех остальных случаях туда подставляется author_id.
+
+    `base_rev_no` — номер ревизии, от которой отталкивался клиент. Если голова
+    уже другая, бросается RevisionConflict и не пишется ничего. Проверка стоит
+    здесь, под тем же замком, что и запись: иначе между ними проходила бы чужая
+    правка."""
     kind = LEGACY_KINDS.get(kind, kind)
     conn = get_connection()
     now = _now_iso()
@@ -1737,7 +1818,15 @@ def upsert_remark_db(
     elif category_source is not None:
         raise ValueError("category_source without category: the source of a category "
                          "that is not being set has no meaning")
+    if category is None:
+        category_set_by = None
+    elif category_set_by is None and action != "revert":
+        category_set_by = author_id
     with _lock:
+        if base_rev_no is not None:
+            current = _head_rev_no(conn, doc_id, page_num, remark_id)
+            if current != base_rev_no:
+                raise RevisionConflict(current)
         conn.execute(
             """
             INSERT INTO remarks
@@ -1766,7 +1855,7 @@ def upsert_remark_db(
             (remark_id, doc_id, page_num, kind, text, coord_x, coord_y, status,
              category or annotation_categories.DEFAULT_CATEGORY,
              category_source or DEFAULT_CATEGORY_SOURCE,
-             author_id if category is not None else None,
+             category_set_by,
              author_id, now, now,
              category, category, category),
         )
@@ -1780,6 +1869,8 @@ def upsert_remark_db(
         ann["tags"] = _read_tags(conn, ann["rowidPk"])
         _insert_history(conn, doc_id, page_num, remark_id, action, ann, author_id,
                         summary=summary, agent_run_id=agent_run_id)
+        # Уже после записи снимка: номер ревизии в сам снимок не входит.
+        ann["revNo"] = _head_rev_no(conn, doc_id, page_num, remark_id)
         conn.commit()
     return ann
 
@@ -1844,11 +1935,7 @@ def purge_remark(doc_id: str, page_num: str, remark_id: str,
         if head is None:
             return False
         remark_pk = head["rowidPk"]
-        max_rev = conn.execute(
-            "SELECT MAX(rev_no) AS m FROM remark_history "
-            "WHERE doc_id = ? AND page_num = ? AND remark_id = ?",
-            (doc_id, page_num, remark_id),
-        ).fetchone()["m"] or 0
+        max_rev = _head_rev_no(conn, doc_id, page_num, remark_id)
 
         conn.execute("DELETE FROM remark_tags WHERE remark_pk = ?", (remark_pk,))
         for table in ("remark_ratings", "remark_notes", "rating_pool",

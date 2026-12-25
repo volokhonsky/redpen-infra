@@ -114,7 +114,10 @@
       status: ann.draft ? 'draft' : 'published',
       category: ann.category || 'other',
       coords: ann.coords,
-      clientPageSha: state.page.sha
+      clientPageSha: state.page.sha,
+      // Хеш страницы черновиков не видит — их от встречной правки бережёт номер
+      // ревизии самого замечания.
+      baseRevNo: ann.revNo
     };
     Object.keys(extra || {}).forEach(function (k) { body[k] = extra[k]; });
     return body;

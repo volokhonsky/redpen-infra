@@ -84,7 +84,7 @@ LOG_DIR=./.logs LOG_LEVEL=INFO python main.py   # слушает :8080
   `docs/remark_specification.md`); просмотрщик скрывает их по умолчанию
   и раскрывает по `?tags=draft`.
 - 🔒 `POST /api/editor/{docId}/{pageNum}` — добавить/обновить замечание.
-  Тело: `{kind, text, coords?[x,y], id?, clientPageSha?, status?, tags?}`.
+  Тело: `{kind, text, coords?[x,y], id?, clientPageSha?, baseRevNo?, status?, tags?}`.
   `tags` — список строк; отсутствие поля означает «не трогать теги», `[]` —
   «очистить». Имена `draft`/`published`/`rejected`/`archived`/`deleted`
   зарезервированы.
@@ -95,7 +95,8 @@ LOG_DIR=./.logs LOG_LEVEL=INFO python main.py   # слушает :8080
   и результат записи в volume, и статус самой замечания (`false` для
   черновиков — это не ошибка).
 - 🔒 `PUT /api/editor/{docId}/{pageNum}/{remarkId}` — обновить замечание по id
-  (если не найдена — создаётся новая). То же тело/ответ/семантика `status`.
+  (если не найдена — создаётся новая; id новой — `[A-Za-z0-9_.:-]`, до 128
+  символов, иначе `400`). То же тело/ответ/семантика `status`.
 - 🔒 `DELETE /api/editor/{docId}/{pageNum}/{remarkId}` — **в архив**
   (`status='archived'`, ревизия `archive`, остаётся в истории) + республикация.
   `404`, если замечания нет или оно уже в архиве. Ответ:
@@ -123,6 +124,14 @@ LOG_DIR=./.logs LOG_LEVEL=INFO python main.py   # слушает :8080
 `{"detail": "conflict", "serverPageSha": "<текущий>"}`. Если `clientPageSha`
 не передан, запрос принимается, но в лог пишется предупреждение. Клиенты
 редактора шлют его всегда: и экран страницы, и карточка.
+
+Хеш страницы считается только по опубликованным замечаниям и правок черновика
+не замечает. Поэтому есть второй ключ — `baseRevNo`, номер ревизии замечания,
+которую видел клиент. Его отдают `GET /api/editor/{docId}/{pageNum}` (поле
+`revNo` у каждого замечания), карточка `GET /api/remarks/.../{remarkId}` и
+ответы `POST`/`PUT` (`revNo` рядом с `serverPageSha`). Если голова уже другая —
+`409` `{"detail": "conflict", "serverPageSha", "revNo"}`, и не записано ничего.
+Без `baseRevNo` запрос принимается; не целое неотрицательное число — `400`.
 
 Рабочее место (`/work/`) — списки, история и статистика поверх той же
 таблицы `remarks`/`remark_history`. До 2026-08-31 эти ручки делили между собой
@@ -157,9 +166,10 @@ LOG_DIR=./.logs LOG_LEVEL=INFO python main.py   # слушает :8080
 - `GET /api/stats` (любая роль, включая `viewer`, требует только сессию) →
   `{"docs": [{"docId","published","draft","rejected","archived"}, …], "recentActivity": […]}`.
 - 🔒 `POST /api/history/{histId}/revert` — восстанавливает замечание в
-  состояние из снапшота истории (включая его `status` — откат к записи
-  `action='delete'` повторно удаляет) и республикует страницу. `404`, если
-  записи нет. Ответ: `{remarkId, docId, pageNum, serverPageSha, published}`.
+  состояние из снапшота истории (включая его `status` — откат к записи об
+  архивации снова уводит в архив — и источник категории) и республикует
+  страницу. `404`, если записи нет; `409`, если это запись `purge`: стёртое
+  навсегда не возвращается. Ответ: `{remarkId, docId, pageNum, serverPageSha, published}`.
 - 📖 `GET /api/sections?docId` →
   `{"sections": [{sectionId, chapterId, chapterTitle, title, pageStart, pageEnd,
   counts: {total, published, draft, rejected, unclassified}, lastActivity}, …]}` — доска

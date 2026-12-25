@@ -135,8 +135,10 @@
           '<a href="' + card + '">' + escapeHtml(h.remarkId) + '</a>' +
         '</div>' +
         '<div class="app-history-text">' + escapeHtml((snap.text || '').slice(0, 200)) + '</div>' +
+        // Стёртое навсегда не возвращается: сервер на такой откат отвечает 409.
+        (h.action === 'purge' ? '' :
         '<button type="button" class="app-btn-secondary hs-revert" data-hist="' + h.id +
-          '">Откатить к этому состоянию</button>' +
+          '">Откатить к этому состоянию</button>') +
       '</div>';
     }).join('');
 

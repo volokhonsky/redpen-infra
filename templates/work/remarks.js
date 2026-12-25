@@ -106,6 +106,9 @@
     // одновременные сессии затирают друг друга (сервер это логирует как
     // «clientPageSha missing»). Хеш читается вместе с карточкой.
     if (state.cardSha) body.clientPageSha = state.cardSha;
+    // Хеш страницы считается по опубликованным замечаниям и правок черновика не
+    // замечает, поэтому рядом едет номер ревизии самого замечания.
+    if (state.cardRevNo != null) body.baseRevNo = state.cardRevNo;
     return body;
   }
 
@@ -364,10 +367,15 @@
     return params;
   }
 
+  //: id замечания уникален только в пределах страницы, поэтому ключ — весь адрес.
+  function queueKey(item) {
+    return item.docId + '/' + item.pageNum + '/' + item.remarkId;
+  }
+
   async function fetchQueueItems(mode, sectionId) {
     if (mode === 'drafts' || mode === 'provisional') {
       var data = await apiGet('/api/remarks?' + queueParams(mode, sectionId).join('&'));
-      return data.items || [];
+      return { items: data.items || [], total: data.total || 0 };
     }
     var sources = ['default', 'tags-backfill', 'agent'];
     var batches = await Promise.all(sources.map(function (source) {
@@ -376,15 +384,17 @@
     }));
     var seen = {};
     var items = [];
+    var total = 0;
     batches.forEach(function (batch) {
+      total += batch.total || 0;
       (batch.items || []).forEach(function (item) {
-        var key = item.docId + '/' + item.pageNum + '/' + item.remarkId;
+        var key = queueKey(item);
         if (seen[key]) return;
         seen[key] = true;
         items.push(item);
       });
     });
-    return items;
+    return { items: items, total: total };
   }
 
   async function fillSectionFilter(docId) {
@@ -402,15 +412,17 @@
     await fillSectionFilter(docId);
     var mode = el('q-mode').value;
     var sectionId = el('q-section').value;
-    var items = await fetchQueueItems(mode, sectionId);
+    var fetched = await fetchQueueItems(mode, sectionId);
+    var items = fetched.items;
     // Отложенные уходят в конец, а не исчезают: «отложить» — это «не сейчас».
     var skipped = state.queue.skipped;
     items.sort(function (a, b) {
-      var sa = skipped[a.remarkId] ? 1 : 0, sb = skipped[b.remarkId] ? 1 : 0;
+      var sa = skipped[queueKey(a)] ? 1 : 0, sb = skipped[queueKey(b)] ? 1 : 0;
       if (sa !== sb) return sa - sb;
       return String(a.pageNum).localeCompare(String(b.pageNum));
     });
     state.queue.items = items;
+    state.queue.total = fetched.total;
     state.queue.index = 0;
     renderQueueItem();
   }
@@ -421,13 +433,18 @@
     el('q-empty').hidden = !!item;
     el('q-body').hidden = !item;
     el('q-progress').textContent = queue.items.length
-      ? (queue.index + 1) + ' из ' + queue.items.length
+      ? (queue.index + 1) + ' из ' + queue.items.length +
+        // Очередь приходит порциями; без общего числа порция выглядела бы всем
+        // остатком работы.
+        (queue.total > queue.items.length ? ' (всего ' + queue.total + ')' : '')
       : '';
     if (!item) return;
 
     el('q-text').textContent = item.text || '';
     fillCategorySelect(el('q-category'), item.category);
-    el('q-status').value = item.status === 'published' ? 'published' : 'draft';
+    // «Принять» черновик — значит опубликовать его. Пока здесь стояло текущее
+    // значение, кнопка писала «Принято», ничего не опубликовав.
+    el('q-status').value = 'published';
     el('q-source').textContent = SOURCE_LABELS[item.categorySource] || '';
     el('q-source').className = 'app-hint ' +
       (item.categorySource === 'human' ? 'is-ok' : 'is-todo');
@@ -480,7 +497,8 @@
       await apiMutate('PATCH', path + '/status', { status: status, summary: summary });
     }
     await dropProvisional(item, path, summary);
-    setStatus('Принято: ' + item.remarkId, false);
+    setStatus((status === 'published' ? 'Принято: ' : 'Оставлено черновиком: ') +
+              item.remarkId, false);
     advance();
   }
 
@@ -532,7 +550,7 @@
     el('q-reject').addEventListener('click', function () { queueReject().catch(function () {}); });
     el('q-skip').addEventListener('click', function () {
       var item = state.queue.items[state.queue.index];
-      if (item) state.queue.skipped[item.remarkId] = true;
+      if (item) state.queue.skipped[queueKey(item)] = true;
       advance();
     });
     el('q-edit').addEventListener('click', function () {
@@ -611,10 +629,12 @@
     state.ref = ref;
     setReplyTo(null);
     state.cardSha = null;
+    state.cardRevNo = null;
     var path = '/api/remarks/' + encodeURIComponent(ref.docId) + '/' +
                encodeURIComponent(ref.pageKey) + '/' + encodeURIComponent(ref.remarkId);
     var data = await apiGet(path);
     state.remark = data.remark;
+    state.cardRevNo = data.revNo == null ? null : data.revNo;
     fillForm(data.remark);
     renderPool(data.remark);
 

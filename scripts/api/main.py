@@ -822,6 +822,28 @@ def admin_publish_all(user: Dict[str, Any] = Depends(require_admin_csrf)):
     return result
 
 
+def _base_rev_no(body: Any) -> Optional[int]:
+    """`baseRevNo` — номер ревизии замечания, которую клиент видел.
+
+    Второй ключ блокировки рядом с clientPageSha. Хеш страницы считается только
+    по опубликованным замечаниям, поэтому двух одновременных правок черновика он
+    не замечал. Отсутствие ключа допустимо: старые вкладки его не присылают."""
+    value = body.get("baseRevNo") if isinstance(body, dict) else None
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise HTTPException(status_code=400, detail="baseRevNo must be a non-negative integer")
+    return value
+
+
+def _revision_conflict(exc: db.RevisionConflict, docId: str, pageKey: str,
+                       remarkId: str) -> Response:
+    logger.info("docId=%s pageKey=%s remarkId=%s: revision conflict", docId, pageKey, remarkId)
+    return JSONResponse(status_code=409, content={
+        "detail": "conflict", "serverPageSha": _current_page_sha(docId, pageKey),
+        "revNo": exc.current})
+
+
 def _validate_doc_id(doc_id: str) -> bool:
     """Validate docId: alphanumeric, underscore, hyphen"""
     if not doc_id or len(doc_id) > MAX_ID_LENGTH:
@@ -900,6 +922,9 @@ def get_editor_page(docId: str, pageNum: str, user: Optional[Dict[str, Any]] = D
     if page_num_str is None:
         raise HTTPException(status_code=400, detail="invalid pageNum")
 
+    # Номера ревизий читаются раньше содержимого: проскочившая между ними правка
+    # даст лишний 409, а не молча потерянный текст.
+    rev_nos = db.page_rev_nos(docId, page_num_str)
     rendered = publisher.render_page(docId, page_num_str)
     # sha считается по «голому» render_page ДО обогащения: категория и теги в
     # него не входят и входить не должны (см. docstring render_page).
@@ -910,6 +935,7 @@ def get_editor_page(docId: str, pageNum: str, user: Optional[Dict[str, Any]] = D
     remarks = []
     for item in rendered:
         item = dict(item)
+        item["revNo"] = rev_nos.get(item["id"], 0)
         if tags_by_id.get(item["id"]):
             item["tags"] = tags_by_id[item["id"]]
         item["category"] = annotation_categories.normalize_category(
@@ -928,7 +954,7 @@ def get_editor_page(docId: str, pageNum: str, user: Optional[Dict[str, Any]] = D
         for ann in db.list_remarks(doc_id=docId, page_num=page_num_str, status="draft", limit=1000):
             item: Dict[str, Any] = {
                 "id": ann["remarkId"], "text": ann["text"], "kind": ann["kind"],
-                "draft": True,
+                "draft": True, "revNo": rev_nos.get(ann["remarkId"], 0),
             }
             if ann["coordX"] is not None and ann["coordY"] is not None:
                 item["coords"] = [ann["coordX"], ann["coordY"]]
@@ -960,6 +986,7 @@ async def post_editor_remark(docId: str, pageNum: str, request: Request, user: D
         raise HTTPException(status_code=400, detail="body must be a JSON object")
 
     ann = _parse_remark_body(body if isinstance(body, dict) else {})
+    base_rev_no = _base_rev_no(body)
     if not ann.get("id"):
         ann["id"] = f"srv-{int(time.time())}-{uuid4().hex[:6]}"
 
@@ -975,13 +1002,17 @@ async def post_editor_remark(docId: str, pageNum: str, request: Request, user: D
     action = "update" if existing else "create"
     status = _resolve_status(ann, existing)
 
-    db.upsert_remark_db(
-        docId, page_num_str, ann["id"], ann["kind"], ann["text"],
-        coord_x=coord_x, coord_y=coord_y, status=status, author_id=user["userId"], action=action,
-        tags=_resolve_tags(ann),
-        category=_resolve_category(ann),
-        summary=ann.get("summary"),
-    )
+    try:
+        saved = db.upsert_remark_db(
+            docId, page_num_str, ann["id"], ann["kind"], ann["text"],
+            coord_x=coord_x, coord_y=coord_y, status=status, author_id=user["userId"], action=action,
+            tags=_resolve_tags(ann),
+            category=_resolve_category(ann),
+            summary=ann.get("summary"),
+            base_rev_no=base_rev_no,
+        )
+    except db.RevisionConflict as exc:
+        return _revision_conflict(exc, docId, page_num_str, ann["id"])
     write_ok, new_sha = await run_in_threadpool(
         _publish_and_sha, docId, page_num_str)
     published = write_ok and status == "published"
@@ -990,7 +1021,8 @@ async def post_editor_remark(docId: str, pageNum: str, request: Request, user: D
         "POST editor SUCCESS docId=%s pageKey=%s remarkId=%s status=%s published=%s",
         docId, page_num_str, ann["id"], status, published,
     )
-    return {"id": ann["id"], "serverPageSha": new_sha, "published": published}
+    return {"id": ann["id"], "serverPageSha": new_sha, "published": published,
+            "revNo": saved["revNo"]}
 
 
 @app.put("/api/editor/{docId}/{pageNum}/{remarkId}")
@@ -1009,6 +1041,7 @@ async def put_editor_remark(docId: str, pageNum: str, remarkId: str, request: Re
 
     parsed = _parse_remark_body(body if isinstance(body, dict) else {})
     parsed["id"] = remarkId
+    base_rev_no = _base_rev_no(body)
 
     conflict = _check_optimistic_lock(
         body if isinstance(body, dict) else {}, _current_page_sha(docId, page_num_str), docId, page_num_str
@@ -1019,16 +1052,24 @@ async def put_editor_remark(docId: str, pageNum: str, remarkId: str, request: Re
     coords = parsed.get("coords")
     coord_x, coord_y = (coords[0], coords[1]) if coords else (None, None)
     existing = db.get_remark(docId, page_num_str, remarkId)
+    # Только для новых: строку с непривычным id, заведённую до проверки, она не
+    # должна запирать от правки.
+    if existing is None and not _validate_remark_id(remarkId):
+        raise HTTPException(status_code=400, detail="invalid remarkId")
     action = "update" if existing else "create"
     status = _resolve_status(parsed, existing)
 
-    db.upsert_remark_db(
-        docId, page_num_str, remarkId, parsed["kind"], parsed["text"],
-        coord_x=coord_x, coord_y=coord_y, status=status, author_id=user["userId"], action=action,
-        tags=_resolve_tags(parsed),
-        category=_resolve_category(parsed),
-        summary=parsed.get("summary"),
-    )
+    try:
+        saved = db.upsert_remark_db(
+            docId, page_num_str, remarkId, parsed["kind"], parsed["text"],
+            coord_x=coord_x, coord_y=coord_y, status=status, author_id=user["userId"], action=action,
+            tags=_resolve_tags(parsed),
+            category=_resolve_category(parsed),
+            summary=parsed.get("summary"),
+            base_rev_no=base_rev_no,
+        )
+    except db.RevisionConflict as exc:
+        return _revision_conflict(exc, docId, page_num_str, remarkId)
     write_ok, new_sha = await run_in_threadpool(
         _publish_and_sha, docId, page_num_str)
     published = write_ok and status == "published"
@@ -1037,7 +1078,8 @@ async def put_editor_remark(docId: str, pageNum: str, remarkId: str, request: Re
         "PUT editor SUCCESS docId=%s pageKey=%s remarkId=%s status=%s published=%s",
         docId, page_num_str, remarkId, status, published,
     )
-    return {"id": remarkId, "serverPageSha": new_sha, "published": published}
+    return {"id": remarkId, "serverPageSha": new_sha, "published": published,
+            "revNo": saved["revNo"]}
 
 
 @app.delete("/api/editor/{docId}/{pageNum}/{remarkId}")
@@ -1343,11 +1385,12 @@ def get_one_remark(docId: str, pageKey: str, remarkId: str,
     if not _validate_doc_id(docId):
         raise HTTPException(status_code=400, detail="invalid docId")
     page_num_str = _validate_page_key(pageKey)
+    rev_no = db.head_rev_no(docId, page_num_str, remarkId)  # раньше содержимого
     ann = db.get_remark(docId, page_num_str, remarkId, with_pool=True)
     if ann is None:
         raise HTTPException(status_code=404, detail="remark not found")
     section = db.find_section_for_page(docId, page_num_str)
-    return {"remark": ann, "section": section}
+    return {"remark": ann, "section": section, "revNo": rev_no}
 
 
 # ===== ОЦЕНКИ И КОММЕНТАРИИ =====
@@ -1923,6 +1966,8 @@ def revert_history(histId: int, user: Dict[str, Any] = Depends(require_editor)):
     record = db.get_history_record(histId)
     if record is None:
         raise HTTPException(status_code=404, detail="history record not found")
+    if record["action"] == "purge":
+        raise HTTPException(status_code=409, detail="purged remark cannot be restored")
 
     snapshot = record["snapshot"] or {}
     doc_id = record["docId"]
@@ -1932,6 +1977,17 @@ def revert_history(histId: int, user: Dict[str, Any] = Depends(require_editor)):
     if snapshot.get("coordX") is not None and snapshot.get("coordY") is not None:
         coords = [snapshot["coordX"], snapshot["coordY"]]
 
+    # Откат возвращает и то, кем была назначена категория: иначе догадка агента
+    # становилась «решением человека» и выпадала из очереди неразобранных. Снимки
+    # старше колонки category_source источника не несут — для них честнее
+    # «требует проверки», чем выдуманное решение.
+    category = snapshot.get("category")
+    category_source = None
+    if category is not None:
+        category_source = snapshot.get("categorySource") or (
+            db.DEFAULT_CATEGORY_SOURCE
+            if category == annotation_categories.DEFAULT_CATEGORY else "tags-backfill")
+
     db.upsert_remark_db(
         doc_id, page_num, remark_id, snapshot.get("kind"), snapshot.get("text"),
         coord_x=coords[0] if coords else None, coord_y=coords[1] if coords else None,
@@ -1939,7 +1995,9 @@ def revert_history(histId: int, user: Dict[str, Any] = Depends(require_editor)):
         # Only snapshots taken after tags existed carry the key; older ones must
         # leave the current tag set alone rather than clear it.
         tags=snapshot["tags"] if "tags" in snapshot else None,
-        category=snapshot.get("category"),
+        category=category,
+        category_source=category_source,
+        category_set_by=snapshot.get("categorySetBy"),
     )
     published = publisher.publish_page(doc_id, page_num)
     new_sha = _current_page_sha(doc_id, page_num)
