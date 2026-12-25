@@ -594,9 +594,19 @@ def _atomic_write_text(out_path: str, text: str) -> None:
     """Заменить файл целиком или не тронуть вовсе.
 
     Запись поверх существующего файла сначала обрезает его до нуля: сбой или
-    запрос читателя в этот момент отдавал бы пустую либо оборванную страницу."""
-    fd, tmp_path = tempfile.mkstemp(dir=os.path.dirname(out_path) or ".",
-                                    prefix="._tmp_", suffix=".html")
+    запрос читателя в этот момент отдавал бы пустую либо оборванную страницу.
+
+    Исключение — каталог, куда писать нельзя, а в сам файл можно. Так на проде
+    лежит оглавление книги: content-sync отдаёт API (uid 10001) только
+    `<doc>/index.html`, а каталог `<doc>/` остаётся за root. Временный файл там
+    не создать, поэтому страница пишется на месте."""
+    try:
+        fd, tmp_path = tempfile.mkstemp(dir=os.path.dirname(out_path) or ".",
+                                        prefix="._tmp_", suffix=".html")
+    except PermissionError:
+        with open(out_path, "w", encoding="utf-8") as f:
+            f.write(text)
+        return
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as tmp:
             tmp.write(text)
