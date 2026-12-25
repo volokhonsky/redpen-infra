@@ -7,11 +7,26 @@ to point the API at throwaway log/publish directories. ``scripts/api`` reads
 ``config.py``), therefore these must be set here rather than inside a fixture.
 """
 
+import importlib.util
 import os
 import sys
 import tempfile
 
 import pytest
+
+# Без этих пакетов тридцать с лишним файлов тестов API пропускались молча, а
+# прогон заканчивался зелёным: 227 тестов вместо восьмисот. Лучше отказ.
+_MISSING = [name for name in ("fastapi", "httpx", "jinja2")
+            if importlib.util.find_spec(name) is None]
+
+
+def pytest_configure(config):
+    if _MISSING:
+        raise pytest.UsageError(
+            "не установлены пакеты: " + ", ".join(_MISSING) + ". Без них тесты API "
+            "не запустятся. Поставьте: pip install -r tests/requirements.txt "
+            "(или запускайте из .venv: .venv/bin/python -m pytest)")
+
 
 # Repository root (this file lives in <root>/tests).
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

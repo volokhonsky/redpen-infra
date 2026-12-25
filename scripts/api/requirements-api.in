@@ -1,0 +1,12 @@
+# Прямые зависимости API. Точный список со всеми транзитивными —
+# requirements-api.txt, его и ставит Dockerfile. Обновить:
+#   uv pip compile scripts/api/requirements-api.in --python-version 3.12 \
+#     --python-platform linux -o scripts/api/requirements-api.txt
+fastapi==0.115.0
+starlette==0.38.6
+uvicorn[standard]==0.30.6
+pydantic~=2.8
+python-dotenv~=1.0
+jinja2~=3.0
+google-auth~=2.30
+requests~=2.32
