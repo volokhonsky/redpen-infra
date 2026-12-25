@@ -90,8 +90,12 @@ JSON, и HTML страницы.
                                   remarks/page_NNN.json  +  pages/<label>/index.html
                                   (том redpen_public)
 
-git redpen-publish ──▶ content-sync ──▶ тот же том, но КРОМЕ */remarks/:
-                                        их владелец — API
+git redpen-publish ──▶ content-sync ──▶ тот же том, но КРОМЕ <doc>/remarks/,
+                            │           <doc>/pages/ и <doc>/index.html:
+                            │           их владелец — API
+                            └─▶ POST /api/internal/republish: API
+                                перерисовывает страницы (новый манифест,
+                                заголовки, параграфы)
 ```
 
 `build_website.py` собирает всё, кроме замечаний: шаблоны, картинки, текст,
@@ -147,6 +151,8 @@ git redpen-publish ──▶ content-sync ──▶ тот же том, но К�
   ссылку на страницу параграфа. Страницы учебника на проде перерисовывает API,
   у которого нет `redpen-content`, поэтому признак хранится в манифесте, а не
   вычисляется по наличию исходника.
-- **Каталоги `<doc>/remarks/` и `<doc>/pages/` принадлежат API** (uid 10001).
-  content-sync исключает первый из rsync и восстанавливает владение обоими
-  (`content-sync/entrypoint.sh`).
+- **`<doc>/remarks/`, `<doc>/pages/` и `<doc>/index.html` пишет только API**
+  (uid 10001). content-sync исключает их из rsync и восстанавливает владение
+  (`content-sync/content_sync.py`). Из git он берёт только те страницы, которых
+  на томе ещё нет: новая книга или пустой том. Шаблоном `/*/index.html`
+  исключать нельзя — под него попадут `/work/` и `/survey/`.

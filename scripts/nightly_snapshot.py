@@ -3,9 +3,8 @@
 
 Канон замечаний — SQLite. Гит держит переносимую копию сайта: офлайн-артефакт,
 резервную копию и вход для сборки. Между выкладками снапшот отстаёт от базы, и
-это создаёт ловушку: если собрать сайт из устаревшего клона и запушить,
-content-sync раскатает старые страницы поверх правильных. Ночной прогон
-убирает ловушку — к утру клон всегда совпадает с базой.
+офлайн-копия в git стареет. Ночной прогон это исправляет: к утру клон совпадает
+с базой. На сайт отставание не влияет — страницы на томе пишет только API.
 
 Что делает:
   1. пишет `<doc>/remarks/page_NNN.json` из БД (тот же рендер, что у
@@ -80,6 +79,21 @@ def export_remarks(repo: str, doc_id: Optional[str]) -> List[str]:
     return changed
 
 
+def copy_file(src_path: str, dst_path: str, repo: str) -> List[str]:
+    """Скопировать файл, если он отличается. Ответ — список из него или пустой."""
+    with open(src_path, "rb") as f:
+        payload = f.read()
+    try:
+        with open(dst_path, "rb") as f:
+            if f.read() == payload:
+                return []
+    except OSError:
+        pass
+    with open(dst_path, "wb") as f:
+        f.write(payload)
+    return [os.path.relpath(dst_path, repo)]
+
+
 def copy_tree(src_dir: str, out_dir: str, repo: str, suffix: str = "") -> List[str]:
     """Скопировать файлы каталога, пропуская совпадающие. Изменившиеся — в ответ."""
     changed = []
@@ -90,19 +104,8 @@ def copy_tree(src_dir: str, out_dir: str, repo: str, suffix: str = "") -> List[s
         for name in sorted(files):
             if suffix and not name.endswith(suffix):
                 continue
-            src_path = os.path.join(root, name)
-            dst_path = os.path.join(target_root, name)
-            with open(src_path, "rb") as f:
-                payload = f.read()
-            try:
-                with open(dst_path, "rb") as f:
-                    if f.read() == payload:
-                        continue
-            except OSError:
-                pass
-            with open(dst_path, "wb") as f:
-                f.write(payload)
-            changed.append(os.path.relpath(dst_path, repo))
+            changed += copy_file(os.path.join(root, name),
+                                 os.path.join(target_root, name), repo)
     return changed
 
 
@@ -128,12 +131,10 @@ def copy_remarks(src: str, repo: str, doc_id: Optional[str]) -> List[str]:
 
 
 def copy_pages(src: str, repo: str, doc_id: Optional[str]) -> List[str]:
-    """Забрать и HTML страниц читателя.
+    """Забрать и HTML читателя: страницы и оглавление книги.
 
-    Обязательно с тех пор, как API перерисовывает страницу на каждую правку:
-    content-sync раскатывает `pages/` из git-снапшота, и если снапшот отстал,
-    свежие страницы будут затёрты старыми при первой же синхронизации. Именно
-    это и случилось при выкладке 2026-08-21."""
+    Пишет их только API, а git хранит переносимую копию сайта. На том из git
+    они попадают, только если их там нет (content-sync, пустой том)."""
     changed = []
     for doc in sorted(os.listdir(src)):
         if doc_id and doc != doc_id:
@@ -142,6 +143,9 @@ def copy_pages(src: str, repo: str, doc_id: Optional[str]) -> List[str]:
         if not os.path.isdir(src_dir):
             continue
         changed += copy_tree(src_dir, os.path.join(repo, doc, "pages"), repo)
+        toc = os.path.join(src, doc, "index.html")
+        if os.path.isfile(toc):
+            changed += copy_file(toc, os.path.join(repo, doc, "index.html"), repo)
     return changed
 
 

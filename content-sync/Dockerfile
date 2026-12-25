@@ -8,7 +8,7 @@ RUN git config --global user.name "medinsky.net" && \
     git config --global user.email "volokhonsky@gmail.com"
 
 # Prepare directories
-RUN mkdir -p /app /srv/repo /srv/public /srv/staging
+RUN mkdir -p /app /srv/repo /srv/public
 WORKDIR /app
 
 # Copy app code
@@ -25,6 +25,6 @@ EXPOSE 9000
 ENV GIT_REPO="" \
     GIT_REF="main" \
     WEBHOOK_SECRET="" \
-    API_BASE_URL=""
+    API_INTERNAL_URL=""
 
 ENTRYPOINT ["/app/entrypoint.sh"]

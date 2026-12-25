@@ -14,7 +14,8 @@ import os
 import sys
 import tempfile
 import threading
-from typing import Any, Dict, List
+import time
+from typing import Any, Dict, List, Optional
 
 # Общий модуль категорий лежит в scripts/, а на sys.path у контейнера только
 # scripts/api (см. scripts/api/Dockerfile). Репозиторий скопирован целиком,
@@ -302,8 +303,11 @@ class PublishAllBusy(RuntimeError):
 
 
 def publish_all() -> Dict[str, int]:
-    """Republish every page that has at least one remark row. Used by the
-    admin endpoint and on startup to self-heal the volume.
+    """Перерисовать весь том: JSON страниц, у которых есть замечания, HTML всех
+    страниц манифеста и оглавления книг.
+
+    HTML рисуется и для страниц без замечаний: каталог `<doc>/pages/` пишет
+    только API, взять их больше неоткуда (в 10 классе таких страниц 497).
 
     Вызов во время уже идущего обхода бросает PublishAllBusy."""
     if not _publish_all_lock.acquire(blocking=False):
@@ -316,7 +320,6 @@ def publish_all() -> Dict[str, int]:
         # по одному, соседи ещё старые, и страница получила бы стрелки по
         # устаревшим данным. Поэтому сначала все JSON, потом весь HTML с
         # одним подсчётом на книгу, потом оглавление.
-        written = []
         for doc_id, page_num in pages:
             if not config.PUBLISH_DIR:
                 failed += 1
@@ -327,49 +330,110 @@ def publish_all() -> Dict[str, int]:
                 with _publish_lock:
                     _atomic_write_json(_page_file_path(doc_id, page_num),
                                        render_page_static(doc_id, page_num))
-                written.append((doc_id, page_num))
             except Exception:
                 logger.error("publish_all: json failed doc_id=%s page_num=%s",
                              doc_id, page_num, exc_info=True)
                 failed += 1
-        _render_all_html(written)
+        _render_all_html()
         return {"pages": len(pages), "failed": failed}
     finally:
         _publish_all_lock.release()
 
 
-def _render_all_html(pages: List[tuple]) -> None:
+def _published_books() -> List[str]:
+    """Книги, чья статика лежит на томе: каталоги с metadata.json."""
+    if not config.PUBLISH_DIR or not os.path.isdir(config.PUBLISH_DIR):
+        return []
+    return sorted(
+        name for name in os.listdir(config.PUBLISH_DIR)
+        if os.path.isfile(os.path.join(config.PUBLISH_DIR, name, "metadata.json")))
+
+
+def _render_all_html() -> None:
     """Второй проход publish_all: HTML страниц и оглавление каждой книги.
 
     Ошибки только в лог — как у render_page_html."""
     page_html = _page_html()
     if page_html is None:
         return
-    by_doc: Dict[str, List[str]] = {}
-    for doc_id, page_num in pages:
-        by_doc.setdefault(doc_id, []).append(page_num)
-    for doc_id, page_nums in by_doc.items():
+    for doc_id in _published_books():
         doc_dir = os.path.join(config.PUBLISH_DIR, doc_id)
         try:
-            metadata_path = os.path.join(doc_dir, "metadata.json")
-            if not os.path.exists(metadata_path):
-                continue
-            with open(metadata_path, "r", encoding="utf-8") as f:
+            with open(os.path.join(doc_dir, "metadata.json"), "r", encoding="utf-8") as f:
                 manifest = json.load(f).get("pages") or []
             counts = page_html.published_counts(doc_dir, manifest)
         except Exception:
             logger.error("publish_all: counts failed doc_id=%s", doc_id, exc_info=True)
             continue
-        for page_num in page_nums:
+        for page in manifest:
             try:
                 with _publish_lock:
-                    page_html.build_single_page(doc_dir, f"page_{page_num}", counts=counts)
+                    page_html.build_single_page(doc_dir, page.get("file"), counts=counts)
             except Exception:
-                logger.error("publish_all: html failed doc_id=%s page_num=%s",
-                             doc_id, page_num, exc_info=True)
+                logger.error("publish_all: html failed doc_id=%s page=%s",
+                             doc_id, page, exc_info=True)
         try:
+            _remove_pages_outside_manifest(doc_dir, manifest)
             # Подсчёт заново: пока шёл обход, кто-то мог опубликовать страницу.
             with _publish_lock:
                 page_html.build_toc(doc_dir)
         except Exception:
             logger.error("publish_all: toc failed doc_id=%s", doc_id, exc_info=True)
+
+
+def _remove_pages_outside_manifest(doc_dir: str, manifest: List[Dict[str, Any]]) -> None:
+    """Убрать страницы, которых в манифесте больше нет (сменилась нумерация).
+
+    Раньше их уносил rsync --delete, но теперь каталог принадлежит API."""
+    labels = {str(page.get("label")) for page in manifest if page.get("label")}
+    pages_dir = os.path.join(doc_dir, "pages")
+    if not labels or not os.path.isdir(pages_dir):
+        return
+    for name in sorted(set(os.listdir(pages_dir)) - labels):
+        path = os.path.join(pages_dir, name)
+        if os.path.isfile(os.path.join(path, "index.html")):
+            os.remove(os.path.join(path, "index.html"))
+            if not os.listdir(path):
+                os.rmdir(path)
+            logger.info("publish_all: removed page outside the manifest %s", path)
+
+
+#: Очередь на полную перепубликацию в один фоновый поток. Запрос, пришедший
+#: посреди обхода, не теряется, а даёт ещё один обход: статика в git могла
+#: обновиться уже после того, как обход прочитал манифест.
+_request_lock = threading.Lock()
+_request_thread: Optional[threading.Thread] = None
+_requested_by: Optional[str] = None
+
+
+def request_publish_all(reason: str) -> threading.Thread:
+    """Перерисовать том в фоне. Возвращает поток, который этим занят."""
+    global _request_thread, _requested_by
+    with _request_lock:
+        _requested_by = reason
+        if _request_thread is None:
+            _request_thread = threading.Thread(
+                target=_serve_publish_requests, name="publish-all", daemon=True)
+            _request_thread.start()
+        return _request_thread
+
+
+def _serve_publish_requests() -> None:
+    global _request_thread, _requested_by
+    while True:
+        with _request_lock:
+            reason, _requested_by = _requested_by, None
+            if reason is None:
+                _request_thread = None
+                return
+        try:
+            while True:
+                try:
+                    result = publish_all()
+                    break
+                except PublishAllBusy:  # идёт обход, запущенный администратором
+                    time.sleep(0.5)
+            logger.info("%s publish_all pages=%d failed=%d",
+                        reason, result["pages"], result["failed"])
+        except Exception:
+            logger.exception("%s publish_all failed", reason)

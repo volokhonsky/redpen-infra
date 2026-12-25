@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import json
 import logging
 import logging.handlers
@@ -155,18 +156,8 @@ async def on_startup() -> None:
     # выглядел как недоступность сервиса. Комментарий обещал «never block
     # startup», но обещание не исполнялось.
     if config.PUBLISH_DIR:
-        def _self_heal() -> None:
-            try:
-                result = publisher.publish_all()
-                logger.info("startup publish_all pages=%d failed=%d",
-                            result["pages"], result["failed"])
-            except Exception:
-                logger.exception("startup publish_all failed")
-
         global _startup_publish_thread
-        _startup_publish_thread = threading.Thread(
-            target=_self_heal, name="startup-publish-all", daemon=True)
-        _startup_publish_thread.start()
+        _startup_publish_thread = publisher.request_publish_all("startup")
 
 
 # ===== HELPER FUNCTIONS =====
@@ -820,6 +811,33 @@ def admin_publish_all(user: Dict[str, Any] = Depends(require_admin_csrf)):
     logger.info("admin: publish-all pages=%d failed=%d by=%s",
                 result["pages"], result["failed"], user["userId"])
     return result
+
+
+#: Насколько старой может быть подпись content-sync. Контейнеры на одной машине,
+#: часы у них общие.
+_REPUBLISH_MAX_AGE = 300
+
+
+@app.post("/api/internal/republish", status_code=202)
+def internal_republish(request: Request):
+    """content-sync выложил статику из git: перерисовать страницы читателя.
+
+    Ответ сразу, работа в фоне. Маршрут виден и снаружи (Caddy проксирует весь
+    хост API), поэтому закрыт подписью: HMAC от метки времени секретом
+    WEBHOOK_SECRET. Вторая половина — content_sync.republish_signature."""
+    if not config.WEBHOOK_SECRET:
+        raise HTTPException(status_code=503, detail="republish is not configured")
+    timestamp = request.headers.get("X-Sync-Timestamp", "")
+    signature = request.headers.get("X-Sync-Signature", "")
+    expected = hmac.new(config.WEBHOOK_SECRET.encode("utf-8"),
+                        f"republish:{timestamp}".encode("utf-8"), hashlib.sha256).hexdigest()
+    fresh = (timestamp.isascii() and timestamp.isdigit() and len(timestamp) <= 12
+             and abs(time.time() - int(timestamp)) <= _REPUBLISH_MAX_AGE)
+    if not fresh or not hmac.compare_digest(expected.encode("utf-8"),
+                                            signature.encode("utf-8")):
+        raise HTTPException(status_code=401, detail="bad signature")
+    publisher.request_publish_all("content-sync")
+    return {"ok": True}
 
 
 def _base_rev_no(body: Any) -> Optional[int]:

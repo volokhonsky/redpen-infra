@@ -584,7 +584,7 @@ def day_stamp() -> str:
 _STAMP_RE = re.compile(r"Последнее обновление: [^<]*")
 
 #: Шапка сгенерированного файла. Живёт здесь, а не только в build_website.py,
-#: потому что страницы пишут двое: сборка и публикатор API (на каждую правку).
+#: потому что страницы рисуют двое: сборка (в git) и публикатор API (на том).
 #: Разойдись они хоть одной строкой — и каждый цикл «сборка → снапшот» менял бы
 #: все 448 файлов разом, а в ночном коммите не было бы видно сути.
 AUTO_HEADER = "<!-- AUTO-GENERATED FILE. Do not edit directly. Run scripts/build_website.py -->\n"
@@ -766,7 +766,7 @@ def build_pages(doc_dir: str, timestamp: str, auto_header: str = "") -> List[str
     chapter_list = metadata.get("chapters") or []
 
     # remarks/ is owned by the API's publisher, not by this build (see
-    # content_sync's --exclude /*/remarks/). A build into a fresh
+    # content-sync/content_sync.py). A build into a fresh
     # --target-dir therefore has none, and every page would silently render
     # empty and noindex. Loud, because the failure mode is an invisible
     # de-indexing of the whole site.
