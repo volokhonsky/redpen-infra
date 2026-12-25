@@ -25,14 +25,8 @@ def content_sync():
 
 
 @pytest.fixture(autouse=True)
-def fresh_sync_flag(content_sync):
-    """Флаг «синхронизация уже идёт» — модульное состояние.
-
-    В бою его отпускает сам поток синхронизации; в тестах поток подменён, и
-    без сброса первый же успешный вызов оставлял бы флаг взведённым для всех
-    следующих проверок."""
-    import threading
-    content_sync._sync_pending = threading.Lock()
+def no_pending_sync(content_sync):
+    content_sync.sync_requested.clear()
     yield
 
 
@@ -108,46 +102,20 @@ def test_bad_signature_answers_401(content_sync, monkeypatch):
                        body=body)
     handler.do_POST()
     assert handler.replies == [401]
+    assert not content_sync.sync_requested.is_set()
 
 
 def test_valid_push_answers_before_doing_the_work(content_sync, monkeypatch):
-    """Ответ 202 отдаётся сразу, работа уходит в отдельный поток.
-
-    Раньше отправитель вебхука ждал весь git fetch и rsync, занимая
-    единственный обработчик однопоточного сервера."""
+    """Ответ 202 отдаётся сразу, работу делает отдельный поток."""
     monkeypatch.setenv("WEBHOOK_SECRET", "секрет")
+    monkeypatch.setattr(content_sync, "sync_once",
+                        lambda: pytest.fail("работа в потоке запроса"))
     body = b'{"ref": "refs/heads/main"}'
-    digest = hmac.new(b"\xd1\x81\xd0\xb5\xd0\xba\xd1\x80\xd0\xb5\xd1\x82",
-                      body, hashlib.sha256).hexdigest()
-    started = []
-    monkeypatch.setattr(content_sync.threading, "Thread",
-                        lambda **kw: type("T", (), {
-                            "start": lambda self: started.append(kw["target"])})())
+    digest = hmac.new("секрет".encode(), body, hashlib.sha256).hexdigest()
     handler = _handler(content_sync,
                        headers={"Content-Length": str(len(body)),
                                 "X-Hub-Signature-256": f"sha256={digest}"},
                        body=body)
     handler.do_POST()
     assert handler.replies == [202]
-    assert started == [content_sync.run_sync_under_lock]
-
-
-def test_a_second_call_is_folded_into_the_running_one(content_sync, monkeypatch):
-    """Пока синхронизация идёт, второй вызов не разводит ещё один поток."""
-    monkeypatch.setenv("WEBHOOK_SECRET", "секрет")
-    body = b'{"ref": "refs/heads/main"}'
-    digest = hmac.new("секрет".encode(), body, hashlib.sha256).hexdigest()
-    started = []
-    monkeypatch.setattr(content_sync.threading, "Thread",
-                        lambda **kw: type("T", (), {
-                            "start": lambda self: started.append(kw["target"])})())
-    headers = {"Content-Length": str(len(body)),
-               "X-Hub-Signature-256": f"sha256={digest}"}
-    assert content_sync._sync_pending.acquire(blocking=False)
-    try:
-        handler = _handler(content_sync, headers=headers, body=body)
-        handler.do_POST()
-        assert handler.replies == [202]
-        assert started == []
-    finally:
-        content_sync._sync_pending.release()
+    assert content_sync.sync_requested.is_set()

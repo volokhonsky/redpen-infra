@@ -3332,3 +3332,33 @@ PR №2 (`docs/refactoring-plan-2026-12.md`) плюс исправление, н
 **Откат API:** образ `redpen-api:pre-refactor-20261225`, прежние файлы — в
 `/root/backups/infra-pre-refactor/`. Миграций базы не было. Старый образ содержит
 секреты в слоях: удалить, когда откат станет не нужен.
+
+## 2026-12-25 — Рефакторинг, этап 2: один владелец у каждого файла на томе
+
+Ветка `refactor-stage-2`. Страницы читателя, оглавления книг и замечания пишет
+только API; content-sync исключает их из rsync и после выкладки просит API
+перерисовать страницы. **Вебхук теперь публикует: `docker restart
+redpen-content-sync-1` после push в `redpen-publish` не нужен.** Прежние записи
+журнала о том, что путь через вебхук работал, неверны: он обновлял клон и
+останавливался на «publish source redpen-publish not found».
+
+1. Копии в `/root/backups/infra-pre-stage2/`: прежние файлы, архив тома
+   `redpen_public.tar` (416 МБ), суммы всех файлов тома. Образы
+   `redpen-api:pre-stage2`, `redpen-content-sync:pre-stage2`. База —
+   `/root/backups/redpen-db/redpen-pre-stage2-20261225.db`, `integrity_check` ok
+   (ежедневный скрипт сотрёт её через 14 дней).
+2. API: `docker compose up -d --no-deps api`, `startup publish_all pages=315
+   failed=0`. Перерисованы все 945 страниц, ни один файл тома не изменился.
+3. content-sync и `docker-compose.yml` (`API_INTERNAL_URL`):
+   `docker compose up -d --no-deps content-sync`. С тома ушли только
+   `.sync.lock` и `.last_fingerprint` — служебные файлы прежней версии.
+4. `scripts/nightly_snapshot.py`; прогон `/usr/local/bin/redpen-snapshot` —
+   «изменений нет».
+5. Вебхук: повторная доставка последнего push из GitHub → 202, публикация и
+   перерисовка за несколько секунд, без перезапуска.
+
+Не проверено на проде: push с настоящим изменением (на стенде проверен).
+
+**Откат:** вернуть файлы из `/root/backups/infra-pre-stage2/`, пометить образы
+`pre-stage2` как `latest`, `docker compose up -d --no-deps api content-sync`.
+Миграций базы не было.

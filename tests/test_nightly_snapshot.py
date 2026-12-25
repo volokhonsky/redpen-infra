@@ -177,6 +177,8 @@ def test_from_dir_takes_ready_files_without_touching_the_db(repo, tmp_path, monk
         json.dump([{"id": "a1", "text": "из тома", "kind": "major"}], f, ensure_ascii=False)
     with open(os.path.join(src, DOC, "pages", "6", "index.html"), "w", encoding="utf-8") as f:
         f.write("<html>страница из тома</html>")
+    with open(os.path.join(src, DOC, "index.html"), "w", encoding="utf-8") as f:
+        f.write("<html>оглавление из тома</html>")
 
     def explode():
         raise AssertionError("база не должна открываться в режиме --from")
@@ -192,7 +194,9 @@ def test_from_dir_takes_ready_files_without_touching_the_db(repo, tmp_path, monk
 
     with open(os.path.join(repo, DOC, "remarks", "page_006.json"), encoding="utf-8") as f:
         assert json.load(f)[0]["text"] == "из тома"
-    # Страницы забираются как есть — иначе content-sync затрёт свежие старыми.
+    # Страницы и оглавление забираются как есть: их пишет только API.
+    with open(os.path.join(repo, DOC, "index.html"), encoding="utf-8") as f:
+        assert "оглавление из тома" in f.read()
     with open(os.path.join(repo, DOC, "pages", "6", "index.html"), encoding="utf-8") as f:
         assert "страница из тома" in f.read()
 

@@ -117,6 +117,11 @@ GOOGLE_CLIENT_ID: str = os.getenv("GOOGLE_CLIENT_ID", "")
 # HTTPS); set to false for local http development.
 COOKIE_SECURE: bool = os.getenv("COOKIE_SECURE", "true").strip().lower() not in ("0", "false", "no")
 
+# Подпись запроса «перерисуй страницы» от content-sync. Тот же секрет, что у
+# вебхука GitHub: он уже есть в .env.secrets у обоих контейнеров. Пустое
+# значение выключает /api/internal/republish (ответ 503).
+WEBHOOK_SECRET: str = os.getenv("WEBHOOK_SECRET", "")
+
 # Directory the publisher (scripts/api/publisher.py) writes rendered
 # remarks/page_NNN.json snapshots into (stage 2). Empty -> publication is
 # disabled (tests, local dev without the redpen_public volume mounted).

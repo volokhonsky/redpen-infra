@@ -161,7 +161,9 @@ services:
     environment:
       - GIT_REPO=${CONTENT_GIT_REPO}
       - GIT_REF=${CONTENT_GIT_REF}
-      - API_BASE_URL=${API_BASE_URL}
+      # После выкладки статики content-sync просит API перерисовать страницы
+      # читателя. Подпись — WEBHOOK_SECRET из .env.secrets, он есть у обоих.
+      - API_INTERNAL_URL=http://api:8080
       - GIT_SSH_COMMAND=ssh -o BatchMode=yes -o IdentitiesOnly=yes -o UserKnownHostsFile=/root/.ssh/known_hosts -i /root/.ssh/id_ed25519
       - PUBLIC_DIR=/srv/public
     volumes:
