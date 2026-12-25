@@ -29,6 +29,7 @@ import html
 import json
 import os
 import re
+import tempfile
 from typing import Any, Dict, List, Optional
 
 import annotation_categories
@@ -589,6 +590,24 @@ _STAMP_RE = re.compile(r"Последнее обновление: [^<]*")
 AUTO_HEADER = "<!-- AUTO-GENERATED FILE. Do not edit directly. Run scripts/build_website.py -->\n"
 
 
+def _atomic_write_text(out_path: str, text: str) -> None:
+    """Заменить файл целиком или не тронуть вовсе.
+
+    Запись поверх существующего файла сначала обрезает его до нуля: сбой или
+    запрос читателя в этот момент отдавал бы пустую либо оборванную страницу."""
+    fd, tmp_path = tempfile.mkstemp(dir=os.path.dirname(out_path) or ".",
+                                    prefix="._tmp_", suffix=".html")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as tmp:
+            tmp.write(text)
+        # mkstemp создаёт файл с правами 0600, а раздаёт его nginx под другим uid.
+        os.chmod(tmp_path, 0o644)
+        os.replace(tmp_path, out_path)
+    finally:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+
+
 def _write_page_preserving_stamp(out_path: str, html_text: str) -> bool:
     """Записать страницу; если изменилась только метка даты — не трогать.
 
@@ -609,8 +628,7 @@ def _write_page_preserving_stamp(out_path: str, html_text: str) -> bool:
         if _STAMP_RE.sub("", existing) == _STAMP_RE.sub("", html_text):
             return False
 
-    with open(out_path, "w", encoding="utf-8") as f:
-        f.write(html_text)
+    _atomic_write_text(out_path, html_text)
     return True
 
 

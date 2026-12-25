@@ -30,13 +30,14 @@
     ref: null,        // {docId, pageKey, remarkId}
     remark: null,
     section: null,    // текущий параграф, чтобы перечитывать его по фильтрам
-    queue: { items: [], index: 0, skipped: {} },
+    queue: { items: [], index: 0, skipped: {}, total: 0 },
     dirty: false,
     scales: [],       // описание шкал оценки, приходит с сервера
     scaleByName: {},  // name -> описание шкалы, для подписей в ленте
     timeline: [],     // ревизии, оценки и комментарии одним списком
     textOnly: false,  // фильтр ленты «только правки текста»
     cardSha: null,    // serverPageSha страницы открытой карточки
+    cardRevNo: null,  // номер ревизии, с которой открыта карточка
     notes: [],
     replyTo: null,    // id корневого комментария, если пишем ответ
     // Экран страницы: скан с маркерами. sha — вход оптимистической блокировки,
@@ -85,13 +86,11 @@
   }
 
 
-  //: Все экраны приложения. Показываем ровно один — так не приходится
-  //: помнить, что спрятать при каждом переходе.
-  var VIEWS = ['view-sections', 'view-section', 'view-queue', 'view-page', 'app-main'];
-
-  function showView(id) {
-    VIEWS.forEach(function (name) { el(name).hidden = name !== id; });
-  }
+  // Без этого вызова клиент API молчит: отказ сервера (409, 400, 500) и
+  // истёкшая сессия не показывались ни на одном экране.
+  api.configure({ onUnauthorized: function () { showLogin(); }, onError: function (text) {
+    setStatus(text, true);
+  } });
 
   function apiGet(path) { return api.get(path); }
 

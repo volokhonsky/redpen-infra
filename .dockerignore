@@ -1,0 +1,18 @@
+# Dockerfile API копирует репозиторий целиком (COPY . /app/). Всё, что здесь
+# перечислено, в образ попадать не должно: секреты остались бы в его слоях.
+**/.env
+**/.env.*
+!**/.env.sample
+.git
+.idea
+.claude
+.venv
+**/__pycache__
+**/.pytest_cache
+**/.DS_Store
+# Соседние репозитории: redpen-content монтируется томом, redpen-publish API не нужен.
+redpen-content
+redpen-publish
+tmp
+logs
+out

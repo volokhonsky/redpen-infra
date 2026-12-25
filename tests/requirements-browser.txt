@@ -1,0 +1,5 @@
+# Браузерные сценарии в tests/manual/ (нужен установленный chromium):
+# page_view_markers.py, offline_bundle_browser_test.py,
+# editor_app_stand.py + editor_app_acceptance.py, queue_acceptance.py.
+-r requirements.txt
+playwright>=1.45

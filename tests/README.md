@@ -11,7 +11,7 @@
 
 ```bash
 pip install -r tests/requirements.txt
-pytest            # из корня репозитория; конфиг в pytest.ini
+pytest            # Python 3.12, как в образе API; из корня репозитория; конфиг в pytest.ini
 ```
 
 Модули:
@@ -39,7 +39,7 @@ pytest            # из корня репозитория; конфиг в pyte
 (`redpen-publish`). Запускаются вручную:
 
 ```bash
-pip install -r tests/requirements.txt
+pip install -r tests/requirements-browser.txt
 python -m playwright install chromium
 
 python tests/manual/page_view_markers.py ./out    # геометрия маркеров у читателя
@@ -67,6 +67,8 @@ python tests/manual/page_view_markers.py ./out    # геометрия марк�
   python scripts/build_website.py --skip-tests --skip-push --target-dir ./out
   python tests/manual/editor_app_stand.py ./out &   # ждать строку READY
   python tests/manual/editor_app_acceptance.py
+  # стенд поднять заново — сценарию нужна база без черновиков
+  python tests/manual/queue_acceptance.py
   ```
 
   Стенд поднимает базу с нуля, поэтому для повторного прогона его надо

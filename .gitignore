@@ -22,3 +22,6 @@ node_modules/
 
 # macOS
 .DS_Store
+
+# Порты и пути последнего запуска локального стенда
+tests/manual/stand.json

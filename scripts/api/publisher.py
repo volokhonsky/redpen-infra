@@ -245,6 +245,15 @@ def render_page_html(doc_id: str, page_num: str) -> bool:
     return written is not None
 
 
+#: Чтение из базы и запись файлов должны идти одним куском. Обработчики API
+#: работают в пуле потоков, и без замка публикация, начатая раньше, могла
+#: закончиться позже и вернуть читателю старый текст. Замок общий, а не
+#: постраничный: публикация трогает ещё и соседние страницы, и оглавление
+#: книги. Публикация страницы занимает десятки миллисекунд. RLock — потому что
+#: полная перепубликация берёт его вокруг тех же функций.
+_publish_lock = threading.RLock()
+
+
 def publish_page(doc_id: str, page_num: str) -> bool:
     """Atomically write the rendered bare array for a page to PUBLISH_DIR, and
     re-render the reader's HTML for that page.
@@ -253,7 +262,11 @@ def publish_page(doc_id: str, page_num: str) -> bool:
     publish_all()."""
     if not config.PUBLISH_DIR:
         return False
+    with _publish_lock:
+        return _publish_page_locked(doc_id, page_num)
 
+
+def _publish_page_locked(doc_id: str, page_num: str) -> bool:
     try:
         rendered = render_page_static(doc_id, page_num)
         path = _page_file_path(doc_id, page_num)
@@ -309,8 +322,11 @@ def publish_all() -> Dict[str, int]:
                 failed += 1
                 continue
             try:
-                _atomic_write_json(_page_file_path(doc_id, page_num),
-                                   render_page_static(doc_id, page_num))
+                # Замок на страницу, а не на весь обход: правки редакторов не
+                # должны ждать, пока перерисуются все страницы.
+                with _publish_lock:
+                    _atomic_write_json(_page_file_path(doc_id, page_num),
+                                       render_page_static(doc_id, page_num))
                 written.append((doc_id, page_num))
             except Exception:
                 logger.error("publish_all: json failed doc_id=%s page_num=%s",
@@ -346,11 +362,14 @@ def _render_all_html(pages: List[tuple]) -> None:
             continue
         for page_num in page_nums:
             try:
-                page_html.build_single_page(doc_dir, f"page_{page_num}", counts=counts)
+                with _publish_lock:
+                    page_html.build_single_page(doc_dir, f"page_{page_num}", counts=counts)
             except Exception:
                 logger.error("publish_all: html failed doc_id=%s page_num=%s",
                              doc_id, page_num, exc_info=True)
         try:
-            page_html.build_toc(doc_dir, counts=counts)
+            # Подсчёт заново: пока шёл обход, кто-то мог опубликовать страницу.
+            with _publish_lock:
+                page_html.build_toc(doc_dir)
         except Exception:
             logger.error("publish_all: toc failed doc_id=%s", doc_id, exc_info=True)
