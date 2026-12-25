@@ -22,15 +22,9 @@ SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 
 
 @pytest.fixture(autouse=True)
-def _fresh_db(tmp_path, monkeypatch):
-    db_path = os.path.join(tmp_path, "redpen.db")
-    monkeypatch.setattr(config, "DB_PATH", db_path)
+def _fresh_db(fresh_db, monkeypatch):
     monkeypatch.setattr(config, "PUBLISH_DIR", "")
-    monkeypatch.setattr(config, "BOOTSTRAP_INVITE_CODE", "")
-    db.init_db()
-    yield db_path
-    db._conn.close()
-    db._conn = None
+    yield fresh_db
 
 
 def _run(db_path, decisions, tmp_path, *extra):

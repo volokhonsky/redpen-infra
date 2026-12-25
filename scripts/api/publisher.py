@@ -11,16 +11,12 @@ import hashlib
 import json
 import logging
 import os
-import sys
 import tempfile
 import threading
 import time
 from typing import Any, Dict, List, Optional
 
-# Общий модуль категорий лежит в scripts/, а на sys.path у контейнера только
-# scripts/api (см. scripts/api/Dockerfile). Репозиторий скопирован целиком,
-# поэтому каталог достаточно добавить руками.
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import _paths  # noqa: E402,F401
 
 import annotation_categories  # noqa: E402
 import config
@@ -92,7 +88,7 @@ def render_page(doc_id: str, page_num: str) -> List[Dict[str, Any]]:
     {id, text, annType[, coords]} -- no tags, no drafts.
 
     This is deliberately frozen: compute_page_sha() runs on it, and that hash is
-    the editor's optimistic lock (main._current_page_sha). Adding fields here
+    the editor's optimistic lock (web/routes_editor._current_page_sha). Adding fields here
     would 409 every editor session open across a deploy, and make draft/tag
     edits collide with unrelated ones. The file on disk comes from
     render_page_static() instead.

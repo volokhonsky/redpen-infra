@@ -15,17 +15,10 @@ pytest.importorskip("fastapi")
 
 import config  # noqa: E402
 import db  # noqa: E402
+from store import migrations  # noqa: E402
 
 
-@pytest.fixture(autouse=True)
-def _fresh_db(tmp_path, monkeypatch):
-    db_path = os.path.join(tmp_path, "redpen.db")
-    monkeypatch.setattr(config, "DB_PATH", db_path)
-    db.init_db()
-    yield
-    if db._conn is not None:
-        db._conn.close()
-    db._conn = None
+pytestmark = pytest.mark.usefixtures("fresh_db")
 
 
 def _upsert(**kwargs):
@@ -103,8 +96,7 @@ def test_legacy_rows_get_numbered_on_migration(tmp_path, monkeypatch):
     Порядок берётся из id, а не из created_at: у пакетного импорта метки
     времени совпадают, а id — это порядок записи.
     """
-    db._conn.close()
-    db._conn = None
+    db.close()
     legacy = os.path.join(tmp_path, "legacy.db")
     conn = sqlite3.connect(legacy)
     conn.executescript(
@@ -142,10 +134,10 @@ def test_new_revisions_continue_after_a_backfill(tmp_path, monkeypatch):
     _upsert(text="v2")
     # Симулируем «старые строки без номера» и повторную миграцию.
     conn = db.get_connection()
-    with db._lock:
+    with db.lock:
         conn.execute("UPDATE remark_history SET rev_no = NULL, parent_rev_id = NULL")
         conn.commit()
-        db._backfill_revision_numbers(conn)
+        migrations._backfill_revision_numbers(conn)
         conn.commit()
     _upsert(text="v3")
     assert [r["revNo"] for r in _revisions()] == [1, 2, 3]

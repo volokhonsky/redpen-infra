@@ -6,7 +6,7 @@
 одноразовым кодом, переданным вне системы. Обоснование и модель угрозы —
 docs/anonymity-model.md.
 
-``main.verify_google_token`` подменяется в тестах: `credential` трактуется как
+``web.access.verify_google_token`` подменяется в тестах: `credential` трактуется как
 `sub`, поэтому разные клиенты различаются просто разными credential.
 """
 
@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 import config  # noqa: E402
 import db  # noqa: E402
 import main  # noqa: E402
+from web import access  # noqa: E402
 
 from _auth_helpers import invite, login, mock_google, with_csrf  # noqa: E402
 
@@ -79,7 +80,7 @@ def test_used_invite_does_not_admit_a_second_person(monkeypatch):
 def test_invalid_credential_is_401(monkeypatch):
     def boom(credential):
         raise ValueError("bad token")
-    monkeypatch.setattr(main, "verify_google_token", boom)
+    monkeypatch.setattr(access, "verify_google_token", boom)
     client = TestClient(main.app)
     assert client.post("/api/auth/google", json={"credential": "not-a-jwt"}).status_code == 401
 
@@ -181,11 +182,12 @@ def test_existing_reviewers_become_editors(monkeypatch):
     """Строка в базе старше упразднения роли должна пережить его редактором, а
     не потерять права молча."""
     import db as dbmod
+    from store import migrations
     login(monkeypatch, "old-reviewer", role="editor")
     conn = dbmod.get_connection()
     conn.execute("UPDATE users SET role = 'reviewer' WHERE sub_hash IS NOT NULL")
     conn.commit()
-    dbmod._retire_reviewer_role(conn)
+    migrations._retire_reviewer_role(conn)
     assert not conn.execute(
         "SELECT 1 FROM users WHERE role = 'reviewer'").fetchone()
 

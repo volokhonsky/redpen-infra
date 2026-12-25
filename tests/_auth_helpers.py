@@ -13,11 +13,12 @@ from fastapi.testclient import TestClient
 
 import db
 import main
+from web import access
 
 
 def mock_google(monkeypatch):
     """Подменить проверку токена: credential трактуется как Google `sub`."""
-    monkeypatch.setattr(main, "verify_google_token",
+    monkeypatch.setattr(access, "verify_google_token",
                         lambda credential: {"sub": credential})
 
 

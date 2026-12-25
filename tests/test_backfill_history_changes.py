@@ -7,26 +7,16 @@
 """
 
 import json
-import os
 
 import pytest
 
 pytest.importorskip("fastapi")
 
 import backfill_history_changes as bhc  # noqa: E402
-import config  # noqa: E402
 import db  # noqa: E402
 
 
-@pytest.fixture(autouse=True)
-def _fresh_db(tmp_path, monkeypatch):
-    db_path = os.path.join(tmp_path, "redpen.db")
-    monkeypatch.setattr(config, "DB_PATH", db_path)
-    db.init_db()
-    yield
-    if db._conn is not None:
-        db._conn.close()
-    db._conn = None
+pytestmark = pytest.mark.usefixtures("fresh_db")
 
 
 def _upsert(remark_id="ann-1", **kwargs):
@@ -39,7 +29,7 @@ def _upsert(remark_id="ann-1", **kwargs):
 def _forget_changes():
     """Привести журнал к состоянию «до появления колонки»."""
     conn = db.get_connection()
-    with db._lock:
+    with db.lock:
         conn.execute("UPDATE remark_history SET changes = NULL")
         conn.commit()
 
@@ -104,7 +94,7 @@ def test_unreadable_snapshot_leaves_the_row_empty():
     _upsert(action="create")
     _upsert(text="v2")
     conn = db.get_connection()
-    with db._lock:
+    with db.lock:
         conn.execute("UPDATE remark_history SET changes = NULL")
         conn.execute("UPDATE remark_history SET snapshot = 'not json' "
                      "WHERE rev_no = 1")

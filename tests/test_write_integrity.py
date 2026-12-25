@@ -14,6 +14,7 @@ pytest.importorskip("fastapi")
 
 import config  # noqa: E402
 import db  # noqa: E402
+from store import revisions  # noqa: E402
 import page_html  # noqa: E402
 import publisher  # noqa: E402
 from tests import _auth_helpers as auth  # noqa: E402
@@ -22,17 +23,10 @@ DOC = "doc"
 
 
 @pytest.fixture
-def base(tmp_path, monkeypatch):
-    if db._conn is not None:
-        db._conn.close()
-        db._conn = None
-    monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "redpen.db"))
+def base(fresh_db, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "PUBLISH_DIR", str(tmp_path / "public"))
     monkeypatch.setattr(config, "GOOGLE_CLIENT_ID", "test-client-id")
-    db.init_db()
     yield tmp_path
-    db._conn.close()
-    db._conn = None
 
 
 @pytest.fixture
@@ -54,15 +48,15 @@ def _put(client, remark_id, text, page="009", **extra):
 # --- Д1: сбой посреди сохранения -------------------------------------------
 
 def test_failed_save_leaves_nothing_for_the_next_commit(base, monkeypatch):
-    real = db._insert_history
+    real = revisions.insert_history
 
     def boom(*args, **kwargs):
         raise RuntimeError("disk full")
 
-    monkeypatch.setattr(db, "_insert_history", boom)
+    monkeypatch.setattr(revisions, "insert_history", boom)
     with pytest.raises(RuntimeError):
         db.upsert_remark_db(DOC, "006", "half", "major", "текст")
-    monkeypatch.setattr(db, "_insert_history", real)
+    monkeypatch.setattr(revisions, "insert_history", real)
     db.upsert_remark_db(DOC, "007", "other", "major", "текст")
 
     other = sqlite3.connect(config.DB_PATH)

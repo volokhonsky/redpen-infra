@@ -1,7 +1,6 @@
 """scripts/api/bulk_set_status.py — массовая смена статуса замечаний."""
 
 import io
-import os
 
 import pytest
 
@@ -15,10 +14,8 @@ DOC = "bookdoc"
 
 
 @pytest.fixture(autouse=True)
-def _fresh_db(tmp_path, monkeypatch):
-    monkeypatch.setattr(config, "DB_PATH", os.path.join(tmp_path, "redpen.db"))
+def _fresh_db(fresh_db, monkeypatch):
     monkeypatch.setattr(config, "PUBLISH_DIR", "")
-    db.init_db()
     for page, rid, status in [
         ("021", "a1", "published"),
         ("037", "a2", "published"),
@@ -27,9 +24,6 @@ def _fresh_db(tmp_path, monkeypatch):
         ("204", "c1", "published"),
     ]:
         db.upsert_remark_db(DOC, page, rid, "major", f"текст {rid}", action="create", status=status)
-    yield
-    db._conn.close()
-    db._conn = None
 
 
 def _run(*argv):

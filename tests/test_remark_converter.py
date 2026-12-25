@@ -14,12 +14,10 @@ Usage:
 import unittest
 import os
 import json
-import sys
 import tempfile
 import shutil
 
 # Add the scripts directory to the Python path
-sys.path.append(os.path.join(os.path.dirname(__file__), '..', 'scripts'))
 
 # Import the functions from the remark_converter.py script
 from remark_converter import (

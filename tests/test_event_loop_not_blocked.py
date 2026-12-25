@@ -20,25 +20,28 @@ import pytest
 pytest.importorskip("fastapi")
 
 import main  # noqa: E402
+from web import routes_auth, routes_editor  # noqa: E402
 import publisher  # noqa: E402
 
-_SRC = Path(main.__file__)
+_API = Path(main.__file__).parent
+_SRC = [_API / "main.py", *sorted((_API / "web").glob("routes_*.py"))]
 
 
 def _route_handlers():
-    tree = ast.parse(io.open(_SRC, encoding="utf-8").read())
-    for node in tree.body:
+    nodes = [node for path in _SRC
+             for node in ast.parse(io.open(path, encoding="utf-8").read()).body]
+    for node in nodes:
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         decorators = [ast.unparse(d) for d in node.decorator_list]
-        if any(d.startswith(("app.get", "app.post", "app.put",
-                             "app.patch", "app.delete"))
+        if any(d.startswith(("app.get", "router."))
                for d in decorators):
             yield node
 
 
 def test_no_handler_blocks_the_loop_for_nothing():
     """`async def` оправдан только там, где действительно есть `await`."""
+    assert len(list(_route_handlers())) > 50  # обход действительно их нашёл
     offenders = [node.name for node in _route_handlers()
                  if isinstance(node, ast.AsyncFunctionDef)
                  and not any(isinstance(n, ast.Await) for n in ast.walk(node))]
@@ -48,17 +51,15 @@ def test_no_handler_blocks_the_loop_for_nothing():
 
 
 def test_google_verification_runs_off_the_loop():
-    source = inspect.getsource(main.auth_google)
-    assert "run_in_threadpool(verify_google_token" in source
+    source = inspect.getsource(routes_auth.auth_google)
+    assert "run_in_threadpool(access.verify_google_token" in source
 
 
 def test_publishing_runs_off_the_loop_in_async_handlers():
     """Запись страницы в статику — четыре чтения и две записи с fsync."""
-    for handler in (main.post_editor_remark, main.put_editor_remark,
-                    main._patch_result):
+    for handler in (routes_editor._save_remark, routes_editor._patch_result):
         source = inspect.getsource(handler)
-        assert "run_in_threadpool(\n        _publish_and_sha" in source \
-            or "run_in_threadpool(" in source and "_publish_and_sha" in source
+        assert "run_in_threadpool(" in source and "_publish_and_sha" in source
 
 
 def test_publish_all_refuses_a_second_run(monkeypatch):
@@ -96,9 +97,7 @@ def test_health_answers_while_publish_all_is_running(monkeypatch, tmp_path):
 
     monkeypatch.setattr(config, "GOOGLE_CLIENT_ID", "test-client-id")
     monkeypatch.setattr(config, "DB_PATH", os.path.join(tmp_path, "redpen.db"))
-    if db._conn is not None:
-        db._conn.close()
-    db._conn = None
+    db.close()
     db.init_db()
 
     def slow_publish_all():
@@ -142,6 +141,4 @@ def test_health_answers_while_publish_all_is_running(monkeypatch, tmp_path):
             "перепубликация завершилась первой — значит она держала цикл "
             "событий, и всё остальное ждало её")
     finally:
-        if db._conn is not None:
-            db._conn.close()
-        db._conn = None
+        db.close()

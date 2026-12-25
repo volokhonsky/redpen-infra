@@ -65,13 +65,9 @@ def legacy_db(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "GOOGLE_CLIENT_ID", "test-client-id.apps.googleusercontent.com")
     monkeypatch.setattr(config, "BOOTSTRAP_INVITE_CODE", "")
     monkeypatch.setattr(config, "DB_PATH", path)
-    if db._conn is not None:
-        db._conn.close()
-    db._conn = None
+    db.close()
     yield path
-    if db._conn is not None:
-        db._conn.close()
-    db._conn = None
+    db.close()
 
 
 def test_pseudonyms_collapse_and_visits_become_sessions(legacy_db):
@@ -116,8 +112,7 @@ def test_answers_survive_with_both_ids(legacy_db):
 
 def test_migration_is_idempotent(legacy_db):
     db.init_db()
-    db._conn.close()
-    db._conn = None
+    db.close()
     db.init_db()   # второй запуск API на уже мигрированной базе
     conn = db.get_connection()
     assert conn.execute("SELECT COUNT(*) FROM survey_respondents").fetchone()[0] == 2

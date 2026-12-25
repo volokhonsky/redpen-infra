@@ -24,10 +24,8 @@ import argparse
 import glob
 import json
 import os
-import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import _paths  # noqa: E402,F401
 
 import db  # noqa: E402
 import import_sections  # noqa: E402
@@ -116,7 +114,7 @@ def main() -> int:
 
     # Участник-человек заводится напрямую: приглашение здесь только мешало бы.
     conn = db.get_connection()
-    with db._lock:  # noqa: SLF001
+    with db.lock:  # noqa: SLF001
         row = conn.execute(
             "SELECT * FROM users WHERE kind = 'human' AND display_name = ?", (args.name,)
         ).fetchone()
@@ -124,7 +122,7 @@ def main() -> int:
             cur = conn.execute(
                 "INSERT INTO users (role, created_at, last_login_at, kind, display_name)"
                 " VALUES (?, ?, ?, 'human', ?)",
-                (args.role, db._now_iso(), db._now_iso(), args.name),
+                (args.role, db.now_iso(), db.now_iso(), args.name),
             )
             user_id = cur.lastrowid
         else:

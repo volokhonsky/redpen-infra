@@ -33,22 +33,15 @@ MANIFEST = {
 
 
 @pytest.fixture
-def site(tmp_path, monkeypatch):
+def site(fresh_db, tmp_path, monkeypatch):
     """PUBLISH_DIR с собранным сайтом: манифест на месте, страниц ещё нет."""
-    if db._conn is not None:
-        db._conn.close()
-        db._conn = None
-    monkeypatch.setattr(config, "DB_PATH", os.path.join(tmp_path, "redpen.db"))
     publish_dir = os.path.join(tmp_path, "site")
     doc_dir = os.path.join(publish_dir, DOC)
     os.makedirs(os.path.join(doc_dir, "remarks"))
     with open(os.path.join(doc_dir, "metadata.json"), "w", encoding="utf-8") as f:
         json.dump(MANIFEST, f, ensure_ascii=False)
     monkeypatch.setattr(config, "PUBLISH_DIR", publish_dir)
-    db.init_db()
     yield doc_dir
-    db._conn.close()
-    db._conn = None
 
 
 def _page_html(doc_dir, label):
@@ -131,9 +124,7 @@ def test_only_the_touched_page_is_rewritten(site):
 
 def test_missing_manifest_does_not_break_publication(tmp_path, monkeypatch):
     """В PUBLISH_DIR может не быть собранного сайта — JSON всё равно пишется."""
-    if db._conn is not None:
-        db._conn.close()
-        db._conn = None
+    db.close()
     monkeypatch.setattr(config, "DB_PATH", os.path.join(tmp_path, "redpen.db"))
     publish_dir = os.path.join(tmp_path, "bare")
     monkeypatch.setattr(config, "PUBLISH_DIR", publish_dir)
@@ -145,8 +136,7 @@ def test_missing_manifest_does_not_break_publication(tmp_path, monkeypatch):
         assert os.path.exists(os.path.join(publish_dir, DOC, "remarks", "page_006.json"))
         assert not os.path.exists(os.path.join(publish_dir, DOC, "pages"))
     finally:
-        db._conn.close()
-        db._conn = None
+        db.close()
 
 
 def test_page_outside_the_manifest_is_skipped(site):

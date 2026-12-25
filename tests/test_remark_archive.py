@@ -23,19 +23,9 @@ from _auth_helpers import login  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
-def _fresh_db(tmp_path, monkeypatch):
+def _fresh_db(fresh_db, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "GOOGLE_CLIENT_ID", "test-client-id.apps.googleusercontent.com")
-    monkeypatch.setattr(config, "BOOTSTRAP_INVITE_CODE", "")
-    monkeypatch.setattr(config, "DB_PATH", os.path.join(tmp_path, "redpen.db"))
     monkeypatch.setattr(config, "PUBLISH_DIR", str(tmp_path / "public"))
-    if db._conn is not None:
-        db._conn.close()
-    db._conn = None
-    db.init_db()
-    yield
-    if db._conn is not None:
-        db._conn.close()
-    db._conn = None
 
 
 DOC = "archivedoc"
@@ -148,7 +138,7 @@ def _survey_answers_table():
     файла не доезжает. Возвращает (таблица, колонка вопроса).
     """
     conn = db.get_connection()
-    with db._lock:
+    with db.lock:
         names = {row[0] for row in conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table'")}
     if "survey_answers" in names:
@@ -163,27 +153,27 @@ def _seed_related(remark_id="a-1"):
     db.set_rating(DOC, PAGE_KEY, remark_id, "importance", 2, rater_id=1)
     db.add_note(DOC, PAGE_KEY, remark_id, author_id=1, body="рабочий комментарий")
     db.pool_add(DOC, PAGE_KEY, remark_id, added_by=1)
-    table, question_col = _survey_answers_table()  # берёт db._lock — до захвата ниже
+    table, question_col = _survey_answers_table()  # берёт db.lock — до захвата ниже
     # Респондента заводим штатно: с 2026-09-01 псевдоним и заход — разные
     # строки, и собирать их руками значило бы дублировать здесь схему.
     session = db.start_survey_session("кто-то")
     conn = db.get_connection()
-    with db._lock:
+    with db.lock:
         conn.execute(
             f"INSERT INTO {table} "
             f"(respondent_id, session_id, doc_id, page_num, remark_id, {question_col}, "
             "value, created_at, updated_at) "
             "VALUES (?, ?, ?, ?, ?, 'importance', 2, ?, ?)",
             (session["respondentId"], session["sessionId"], DOC, PAGE_KEY, remark_id,
-             db._now_iso(), db._now_iso()),
+             db.now_iso(), db.now_iso()),
         )
         conn.commit()
 
 
 def _related_counts(remark_id="a-1"):
-    survey_table = _survey_answers_table()[0]  # берёт db._lock — до захвата ниже
+    survey_table = _survey_answers_table()[0]  # берёт db.lock — до захвата ниже
     conn = db.get_connection()
-    with db._lock:
+    with db.lock:
         pk_row = conn.execute(
             "SELECT rowid_pk FROM remarks WHERE doc_id=? AND page_num=? AND remark_id=?",
             (DOC, PAGE_KEY, remark_id),
@@ -234,7 +224,7 @@ def test_purge_wipes_the_remark_and_all_its_traces(monkeypatch):
 
     # Ровно одна запись в журнале — сам факт удаления.
     conn = db.get_connection()
-    with db._lock:
+    with db.lock:
         rows = conn.execute(
             "SELECT action, author_id, snapshot, changes FROM remark_history "
             "WHERE doc_id=? AND page_num=? AND remark_id=?",
@@ -272,20 +262,19 @@ def test_legacy_deleted_status_migrates_to_archived(tmp_path, monkeypatch):
     и счётчики get_stats сходятся."""
     path = os.path.join(tmp_path, "legacy.db")
     monkeypatch.setattr(config, "DB_PATH", path)
-    if db._conn is not None:
-        db._conn.close()
-    db._conn = None
+    db.close()
     db.init_db()
     db.upsert_remark_db("d", "006", "keep", "minor", "живое", status="published")
     db.upsert_remark_db("d", "006", "gone", "minor", "убрано", status="published")
     conn = db.get_connection()
-    with db._lock:
+    with db.lock:
         conn.execute("UPDATE remarks SET status='deleted' WHERE remark_id='gone'")
+        # У базы тех времён журнала миграций ещё нет.
+        conn.execute("DROP TABLE schema_migrations")
         conn.commit()
 
     # Повторная инициализация той же базы — как рестарт API.
-    db._conn.close()
-    db._conn = None
+    db.close()
     db.init_db()
 
     assert db.get_remark("d", "006", "gone")["status"] == "archived"

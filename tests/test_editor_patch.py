@@ -6,7 +6,6 @@
 состав изменения и не требует serverPageSha.
 """
 
-import os
 
 import pytest
 
@@ -22,20 +21,10 @@ from _auth_helpers import anon, login, with_csrf  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
-def _fresh_db(tmp_path, monkeypatch):
+def _fresh_db(fresh_db, monkeypatch):
     """Своя база на тест: журнал ревизий здесь и есть предмет проверки, а общая
     база копила бы чужие правки и ломала счёт."""
     monkeypatch.setattr(config, "GOOGLE_CLIENT_ID", "test-client-id.apps.googleusercontent.com")
-    monkeypatch.setattr(config, "BOOTSTRAP_INVITE_CODE", "")
-    monkeypatch.setattr(config, "DB_PATH", os.path.join(tmp_path, "redpen.db"))
-    if db._conn is not None:
-        db._conn.close()
-    db._conn = None
-    db.init_db()
-    yield
-    if db._conn is not None:
-        db._conn.close()
-    db._conn = None
 
 
 def _editor(monkeypatch, sub="patch-editor"):

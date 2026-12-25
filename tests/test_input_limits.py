@@ -6,7 +6,6 @@
 Идентификаторы из адреса не проверялись ни по длине (docId), ни вообще
 (remarkId), хотя remarkId становится ключом строки в пяти таблицах.
 """
-import os
 
 import pytest
 
@@ -14,7 +13,7 @@ pytest.importorskip("fastapi")
 
 import config  # noqa: E402
 import db  # noqa: E402
-import main  # noqa: E402
+from web import validation  # noqa: E402
 from _auth_helpers import login  # noqa: E402
 
 DOC = "limitsdoc"
@@ -22,17 +21,8 @@ PAGE = "42"
 
 
 @pytest.fixture(autouse=True)
-def fresh_db(tmp_path, monkeypatch):
+def fresh_db(fresh_db, monkeypatch):
     monkeypatch.setattr(config, "GOOGLE_CLIENT_ID", "test-client-id")
-    monkeypatch.setattr(config, "DB_PATH", os.path.join(tmp_path, "redpen.db"))
-    if db._conn is not None:
-        db._conn.close()
-    db._conn = None
-    db.init_db()
-    yield
-    if db._conn is not None:
-        db._conn.close()
-    db._conn = None
 
 
 @pytest.fixture
@@ -47,7 +37,7 @@ def _create(editor, **extra):
 
 
 def test_remark_text_has_a_ceiling(editor):
-    too_long = "я" * (main.MAX_REMARK_TEXT_LENGTH + 1)
+    too_long = "я" * (validation.MAX_REMARK_TEXT_LENGTH + 1)
     response = _create(editor, text=too_long)
     assert response.status_code == 400
     assert "text must be at most" in response.json()["detail"]
@@ -58,7 +48,7 @@ def test_a_long_but_sane_text_is_accepted(editor):
 
 
 @pytest.mark.parametrize("bad_id", [
-    "a" * (main.MAX_ID_LENGTH + 1),
+    "a" * (validation.MAX_ID_LENGTH + 1),
     "пробел внутри",
     "слэш/внутри",
     "процент%внутри",
@@ -73,9 +63,9 @@ def test_a_normal_remark_id_still_works(editor):
 
 
 def test_doc_id_length_is_bounded():
-    assert main._validate_doc_id("medinsky11klass") is True
-    assert main._validate_doc_id("a" * (main.MAX_ID_LENGTH + 1)) is False
-    assert main._validate_doc_id("") is False
+    assert validation.validate_doc_id("medinsky11klass") is True
+    assert validation.validate_doc_id("a" * (validation.MAX_ID_LENGTH + 1)) is False
+    assert validation.validate_doc_id("") is False
 
 
 def test_timeline_limit_is_validated(editor):
