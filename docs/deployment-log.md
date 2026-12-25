@@ -3362,3 +3362,33 @@ redpen-content-sync-1` после push в `redpen-publish` не нужен.** П
 **Откат:** вернуть файлы из `/root/backups/infra-pre-stage2/`, пометить образы
 `pre-stage2` как `latest`, `docker compose up -d --no-deps api content-sync`.
 Миграций базы не было.
+
+## 2026-12-25 — Рефакторинг, этап 3: API разбит на модули
+
+PR volokhonsky/redpen-infra#5, коммит `48d723a`. Менялся только API, поведение
+прежнее. Маршруты теперь в `scripts/api/web/`, запросы к базе — в
+`scripts/api/store/`, `db.py` — перечень имён, путь поиска модулей задаёт
+`scripts/api/_paths.py`.
+
+1. Копии: прежний `scripts/` и суммы 2220 файлов HTML и JSON на томе —
+   `/root/backups/infra-pre-stage3/`; образ `redpen-api:pre-stage3`; база
+   (`VACUUM INTO`) —
+   `/root/backups/redpen-db/redpen-pre-stage3-20261225T204700Z.db`,
+   `integrity_check` ok (ежедневный скрипт сотрёт её через 14 дней).
+2. Сверка до выкладки: код на проде совпал с прежним коммитом, кроме
+   комментария в `scripts/sitemap.py`. Его выкладка не касалась.
+3. Репетиция на сервере: образ-кандидат на копиях базы и тома, без сети.
+   Создание, правка, 409 на устаревший `baseRevNo`, публикация, архив — прошли.
+4. Выложен 41 файл, `docker compose up -d --no-deps --build api`. Семь миграций
+   записаны в `schema_migrations`, `startup publish_all pages=315 failed=0`.
+5. После: ни один файл тома не изменился; в базе прибавилась только таблица
+   `schema_migrations`, остальное совпало построчно; `openapi.json` с прода
+   совпал с эталоном; скрипты в контейнере запускаются по пути;
+   `/etc/cron.hourly/redpen-stats` отработал с кодом 0.
+
+Не проверено на проде: запись замечаний и вход через Google под настоящей
+учётной записью.
+
+**Откат:** `docker tag redpen-api:pre-stage3 redpen-api:latest`, затем
+`docker compose up -d --no-deps --no-build api`, и вернуть `scripts/` из копии.
+Базу откатывать не нужно: прежний код лишнюю таблицу не замечает.
